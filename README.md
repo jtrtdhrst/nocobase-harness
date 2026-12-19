@@ -63,4 +63,4 @@ npm run e2e:live
 
 ## GitHub and Coolify
 
-Every change lands on `main` before Coolify builds it: branch, commit, push, pull request, merge. The Coolify GitHub App webhook triggers the deployment from `main`; a green CI run is the gate. Do not change the deployment ref to a feature branch.
+Every change lands on `main` before Coolify builds it: branch, commit, push, pull request, merge. A GitHub push webhook (the Coolify app's manual webhook endpoint) triggers the deployment from `main`; a green CI run is the gate. Do not change the deployment ref to a feature branch.
