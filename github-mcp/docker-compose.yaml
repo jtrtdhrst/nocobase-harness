@@ -1,5 +1,6 @@
-# GitHub MCP stack deployed by Coolify from this repository.
-# The GITHUB_PERSONAL_ACCESS_TOKEN env var is provided by Coolify (never commit secrets).
+# GitHub MCP stack deployed by Coolify as a Docker Compose application from this repository.
+# GITHUB_PERSONAL_ACCESS_TOKEN is provided by Coolify environment variables (never commit secrets).
+# Domain/proxy labels are managed by Coolify from the application's domain configuration.
 services:
   github-mcp:
     image: ghcr.io/github/github-mcp-server:latest
@@ -27,14 +28,6 @@ services:
             }
         }
     command: ["/bin/sh", "-c", "printf '%s' \"$$NGINX_TEMPLATE\" > /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'"]
-    labels:
-      traefik.enable: "true"
-      traefik.docker.network: ebebhwjtnujctomjzbfl2ha5
-      traefik.http.routers.mcp-github.rule: 'Host(`github-mcp.46.205.204.6.sslip.io`)'
-      traefik.http.routers.mcp-github.entrypoints: "http"
-      traefik.http.routers.mcp-github.priority: "1000"
-      traefik.http.routers.mcp-github.service: "mcp-github-svc"
-      traefik.http.services.mcp-github-svc.loadbalancer.server.port: "80"
     depends_on:
       - github-mcp
     restart: unless-stopped
