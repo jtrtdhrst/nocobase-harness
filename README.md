@@ -77,3 +77,5 @@ npm run e2e:live
 ## GitHub and Coolify
 
 Every change lands on `main` before Coolify builds it: branch, commit, push, pull request, merge. A GitHub push webhook (the Coolify app's manual webhook endpoint) triggers the deployment from `main`; a green CI run is the gate. Do not change the deployment ref to a feature branch.
+
+`main` is protected by the `main-production` ruleset: pull request required, the `verify` status check must pass, no approvals are required (the PR author may merge right after CI), force-pushes and branch deletion are blocked. The GitHub hook secret must match the Coolify app's manual GitHub webhook secret; on mismatch deliveries fail with HTTP 401 and the deployment is silently skipped.
