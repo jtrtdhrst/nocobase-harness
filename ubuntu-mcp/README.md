@@ -22,7 +22,7 @@ The tool is declared destructive (`destructiveHint: true`): it runs arbitrary co
 
 ## Configuration
 
-Not registered in the current OpenCode config; start it manually if needed:
+Registered in the OpenCode config (`opencode.jsonc`) as:
 
 ```json
 {
@@ -35,6 +35,10 @@ Not registered in the current OpenCode config; start it manually if needed:
 
 ## Verification status (2026-12-19)
 
-The Ubuntu host itself was verified E2E: WSL2 running, `nb-studio` executable, Node 24.22.3, npm 11.19.1, Docker 29.10.0 with healthy containers, 13% disk usage on the WSL root, working DNS.
+`run_command` verified E2E through an MCP stdio client and through the OpenCode Code Mode namespace `ubuntu-mcp`:
 
-`run_command` was not exercised as part of the MCP E2E run because the server is not registered in the active configuration.
+- Identity: `whoami` -> `root`, `id -u` -> `0`.
+- Environment: kernel `6.6.87.2-microsoft-standard-WSL2`, Node `v24.22.3`, WSL root disk 13% used.
+- Timeout handling: `sleep 5` with `timeout: 500` returns structured JSON with `signal: "SIGTERM"`.
+
+The Ubuntu host itself is healthy: WSL2 running, Docker 29.10.0 with healthy containers, working DNS.
