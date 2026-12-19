@@ -1,7 +1,6 @@
-const sdkPath = "C:/Users/milos/AppData/Roaming/npm/node_modules/@modelcontextprotocol/sdk";
-const { Server } = require(sdkPath + "/dist/cjs/server/index.js");
-const { StdioServerTransport } = require(sdkPath + "/dist/cjs/server/stdio.js");
-const { CallToolRequestSchema, ListToolsRequestSchema } = require(sdkPath + "/dist/cjs/types.js");
+const { Server } = require("@modelcontextprotocol/sdk/server/index.js");
+const { StdioServerTransport } = require("@modelcontextprotocol/sdk/server/stdio.js");
+const { CallToolRequestSchema, ListToolsRequestSchema } = require("@modelcontextprotocol/sdk/types.js");
 const { execFile } = require("child_process");
 
 const NB_STUDIO = "/home/milos/.local/bin/nb-studio";

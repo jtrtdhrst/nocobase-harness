@@ -1,0 +1,12 @@
+{
+  "name": "coolify-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "stdio MCP server for the Coolify API, backed by @masonator/coolify-mcp",
+  "scripts": {
+    "start": "coolify-mcp"
+  },
+  "dependencies": {
+    "@masonator/coolify-mcp": "^3.10.1"
+  }
+}

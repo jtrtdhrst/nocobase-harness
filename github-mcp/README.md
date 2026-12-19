@@ -23,6 +23,10 @@ Protected by Cloudflare Access. The OpenCode config sends a Cloudflare Access se
 }
 ```
 
+## Build
+
+Nothing to build in this repository: the MCP server is the remote deployment at the endpoint above. The OpenCode client only needs the configuration shown above.
+
 ## Capabilities
 
 97 tools covering repositories, file contents, issues, pull requests and reviews, actions, projects, discussions and search.

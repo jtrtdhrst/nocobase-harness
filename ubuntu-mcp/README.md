@@ -33,6 +33,15 @@ Registered in the OpenCode config (`opencode.jsonc`) as:
 }
 ```
 
+## Build and run
+
+```powershell
+npm install
+npm start
+```
+
+The server is self-contained: the only dependency is `@modelcontextprotocol/sdk`.
+
 ## Verification status (2026-12-19)
 
 `run_command` verified E2E through an MCP stdio client and through the OpenCode Code Mode namespace `ubuntu-mcp`:

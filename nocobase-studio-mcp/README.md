@@ -36,6 +36,15 @@ Registered in the OpenCode config (`opencode.jsonc`) as:
 }
 ```
 
+## Build and run
+
+```powershell
+npm install
+npm start
+```
+
+The server is self-contained: the only dependency is `@modelcontextprotocol/sdk`.
+
 ## E2E status (2026-12-19)
 
 - `--version` -> `nb-studio/1.0.0-beta.98 wsl-x64 node-v24.22.3`, exit 0.
