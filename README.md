@@ -29,6 +29,19 @@ Scenarios: `health`, `api-document`, `collections`, `users`.
 
 Authentication on the MCP endpoint is optional. Set `HARNESS_TOKEN` to require `Authorization: Bearer <token>`. NocoBase authentication uses `X-API-Key` when `NOCOBASE_API_KEY` is set, otherwise an optional `auth:signIn` with `NOCOBASE_USERNAME` / `NOCOBASE_PASSWORD`.
 
+## MCP servers in this repository
+
+Each MCP server used with this harness has its own directory, with configuration notes and, where the server is maintained locally, its source:
+
+| Directory | Server | Transport |
+| --- | --- | --- |
+| `nocobase-studio-mcp/` | NocoBase Studio CLI bridge (`nb-studio` via WSL) | stdio |
+| `coolify-mcp/` | Coolify infrastructure API | stdio |
+| `github-mcp/` | GitHub platform | remote HTTP (Cloudflare Access) |
+| `ubuntu-mcp/` | Ubuntu root shell (WSL) | stdio |
+
+See each directory's `README.md` for the endpoint, tools and the verified E2E status (2026-12-19: all configured servers PASS).
+
 ## Local development
 
 ```powershell
