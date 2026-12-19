@@ -1,0 +1,12 @@
+.git
+.github
+node_modules
+dist
+tests
+scripts
+playwright.config.ts
+.env
+.env.*
+playwright-report
+test-results
+*.log

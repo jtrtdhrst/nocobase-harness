@@ -1,1 +1,66 @@
 # nocobase-harness
+
+MCP server and end-to-end harness for the NocoBase v3 application. The repository is the single source for the harness image that Coolify builds from `main` with auto-deploy enabled.
+
+## What is deployed
+
+| Item | Value |
+| --- | --- |
+| Repository | `jtrtdhrst/nocobase-harness` |
+| Build ref | `main` |
+| Build context | repository root |
+| Dockerfile | `/Dockerfile` |
+| Container port | `3000` |
+| MCP endpoint | `/mcp` (Streamable HTTP) |
+| Health endpoint | `/healthz` |
+| Process | `node dist/index.js` |
+
+## MCP tools
+
+| Tool | Purpose |
+| --- | --- |
+| `nocobase_health` | Read `<basePath>/api/healthz` |
+| `nocobase_request` | Authenticated request to any NocoBase API path |
+| `list_e2e_scenarios` | List the registered E2E scenarios |
+| `run_e2e_scenario` | Run one scenario and return every step with its status |
+| `run_all_e2e_scenarios` | Run the full scenario set |
+
+Scenarios: `health`, `api-document`, `collections`, `users`.
+
+Authentication on the MCP endpoint is optional. Set `HARNESS_TOKEN` to require `Authorization: Bearer <token>`. NocoBase authentication uses `X-API-Key` when `NOCOBASE_API_KEY` is set, otherwise an optional `auth:signIn` with `NOCOBASE_USERNAME` / `NOCOBASE_PASSWORD`.
+
+## Local development
+
+```powershell
+npm ci
+Copy-Item .env.example .env
+npm run dev
+```
+
+`MCP_TRANSPORT=stdio` runs the same tool set over stdio for a local MCP client; `http` is the deployment mode.
+
+## Verification
+
+```powershell
+npm run typecheck
+npm test
+npm run build
+npm run e2e:http      # starts a stub NocoBase + the harness, drives it through a real MCP client
+```
+
+`npm run e2e:browser` runs the Playwright request specs against `NOCOBASE_URL` (default `http://nocobase-v3-beta.localhost`).
+
+For the deployed app:
+
+```powershell
+$env:HARNESS_URL = 'https://nocobase-harness.46.205.204.6.sslip.io/mcp'
+$env:NOCOBASE_URL = 'http://127.0.0.1'   # replace with a URL reachable from the probe
+$env:E2E_SCENARIO = 'health'             # add NOCOBASE_API_KEY to enable the full suite
+npm run e2e:live
+```
+
+`E2E_SCENARIO` limits the probe to one scenario. Without it the probe runs all scenarios; the `api-document`, `collections` and `users` scenarios need a valid `NOCOBASE_API_KEY` or NocoBase credentials.
+
+## GitHub and Coolify
+
+Every change lands on `main` before Coolify builds it: branch, commit, push, pull request, merge. The Coolify GitHub App webhook triggers the deployment from `main`; a green CI run is the gate. Do not change the deployment ref to a feature branch.
