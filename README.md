@@ -40,7 +40,7 @@ Each MCP server used with this harness has its own directory, with configuration
 | `github-mcp/` | GitHub platform | remote HTTP (Cloudflare Access) |
 | `ubuntu-mcp/` | Ubuntu root shell (WSL) | stdio |
 
-See each directory's `README.md` for the endpoint, tools and the verified E2E status (2026-12-19: all configured servers PASS).
+See each directory's `README.md` for the endpoint, tools and the verified E2E status (2026-12-19: all configured servers PASS). The Node-based servers are self-contained: run `npm install` and `npm start` inside the directory.
 
 ## Local development
 

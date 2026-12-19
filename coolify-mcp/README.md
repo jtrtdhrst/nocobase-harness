@@ -23,6 +23,15 @@ Secrets live in the OpenCode config on the workstation and must never be committ
 - `diagnose_app`, `diagnose_server`
 - `deploy`, `deployment`, `application_logs` / `logs`
 
+## Build and run
+
+```powershell
+npm install
+npm start
+```
+
+`npm start` runs the `coolify-mcp` binary provided by `@masonator/coolify-mcp`.
+
 ## E2E status (2026-12-19)
 
 - MCP version `3.10.1`; Coolify server version `4.7.10`.
