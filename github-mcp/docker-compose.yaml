@@ -1,5 +1,6 @@
 # GitHub MCP stack deployed by Coolify as a Docker Compose application from this repository.
 # GITHUB_PERSONAL_ACCESS_TOKEN is provided by Coolify environment variables (never commit secrets).
+# Coolify injects its .env into every compose service (env_file), so the token is not redeclared here.
 # Domain/proxy labels are managed by Coolify from the application's domain configuration.
 services:
   github-mcp:
@@ -13,7 +14,6 @@ services:
   auth-proxy:
     image: nginx:alpine
     environment:
-      GITHUB_PERSONAL_ACCESS_TOKEN: ${GITHUB_PERSONAL_ACCESS_TOKEN}
       NGINX_TEMPLATE: |
         server {
             listen 80;
