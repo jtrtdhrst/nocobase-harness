@@ -1,0 +1,23 @@
+name: E2E live
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Probe deployed MCP and NocoBase
+        run: npm run e2e:live
+        env:
+          HARNESS_URL: ${{ vars.HARNESS_URL }}
+          NOCOBASE_URL: ${{ vars.NOCOBASE_URL }}
+          NOCOBASE_BASE_PATH: ${{ vars.NOCOBASE_BASE_PATH }}
+          E2E_SCENARIO: ${{ vars.E2E_SCENARIO }}
+          HARNESS_TOKEN: ${{ secrets.HARNESS_TOKEN }}

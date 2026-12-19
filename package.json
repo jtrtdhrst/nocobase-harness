@@ -1,0 +1,33 @@
+{
+  "name": "nocobase-harness",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP server and E2E harness for the NocoBase v3 application",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/index.js",
+    "test": "tsx --test tests/*.test.ts",
+    "e2e:http": "tsx scripts/e2e-http.ts",
+    "e2e:live": "tsx scripts/e2e-http.ts",
+    "e2e:browser": "playwright test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.50.0",
+    "@types/node": "^24.10.0",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  }
+}
