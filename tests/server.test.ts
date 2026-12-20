@@ -42,6 +42,63 @@ test("NocoBaseClient returns a structured failure instead of throwing", async ()
   assert.match(result.error ?? "", /down/);
 });
 
+test("NocoBaseClient signs in once and reuses the bearer token", async () => {
+  const authenticatedConfig = loadConfig({
+    NOCOBASE_URL: "http://127.0.0.1:13000",
+    NOCOBASE_USERNAME: "e2e-user",
+    NOCOBASE_PASSWORD: "e2e-password",
+  });
+  const requests: Array<{ url: string; method: string; authorization?: string; body?: string }> = [];
+  const client = new NocoBaseClient(authenticatedConfig, (async (input, init) => {
+    requests.push({
+      url: String(input),
+      method: init?.method ?? "GET",
+      authorization: new Headers(init?.headers).get("authorization") ?? undefined,
+      body: init?.body as string | undefined,
+    });
+    if (String(input).endsWith("/auth:signIn")) {
+      return new Response(JSON.stringify({ data: { token: "e2e-token" } }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  }) as typeof globalThis.fetch);
+
+  assert.equal((await client.health()).ok, true);
+  assert.equal((await client.request({ path: "users" })).ok, true);
+  assert.equal(requests.filter((request) => request.url.endsWith("/auth:signIn")).length, 1);
+  assert.equal(requests[0]?.method, "POST");
+  assert.deepEqual(JSON.parse(requests[0]?.body ?? "{}"), { username: "e2e-user", password: "e2e-password" });
+  assert.equal(requests[1]?.authorization, "Bearer e2e-token");
+  assert.equal(requests[2]?.authorization, "Bearer e2e-token");
+});
+
+test("NocoBase request timeout also covers a stalled sign-in", async () => {
+  const timeoutConfig = loadConfig({
+    NOCOBASE_URL: "http://127.0.0.1:13000",
+    NOCOBASE_USERNAME: "e2e-user",
+    NOCOBASE_PASSWORD: "e2e-password",
+    HARNESS_TIMEOUT_MS: "10",
+  });
+  const client = new NocoBaseClient(timeoutConfig, (async (input, init) => {
+    if (String(input).endsWith("/auth:signIn")) {
+      return await new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("request aborted", "AbortError")), {
+          once: true,
+        });
+      });
+    }
+    if (init?.signal?.aborted) throw new DOMException("request aborted", "AbortError");
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  }) as typeof globalThis.fetch);
+
+  const result = await Promise.race([
+    client.health(),
+    new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error("request exceeded timeout budget")), 250)),
+  ]);
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 0);
+  assert.match(result.error ?? "", /request aborted/);
+});
+
 test("scenario marks an unknown name as failed", async () => {
   const result = await runScenario("missing", {
     config,

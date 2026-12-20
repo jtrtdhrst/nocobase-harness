@@ -21,8 +21,11 @@ function resolveExecutable(platform, env) {
 }
 
 function validateCallArgs(input) {
-  if (!input || typeof input !== "object" || !Array.isArray(input.args)) {
+  if (!input || typeof input !== "object" || Array.isArray(input) || !Array.isArray(input.args)) {
     return { error: "args must be an array of strings" };
+  }
+  if (Object.keys(input).some((key) => key !== "args" && key !== "timeout")) {
+    return { error: "only args and timeout arguments are supported" };
   }
   if (input.args.length > MAX_ARGS) return { error: `args may contain at most ${MAX_ARGS} values` };
   if (input.args.some((arg) => typeof arg !== "string" || arg.includes("\0") || arg.length > MAX_ARG_LENGTH)) {

@@ -81,6 +81,27 @@ test("keeps process failures numeric and includes their message", async () => {
   assert.deepEqual(parseResult(result), { stdout: "", stderr: "not found", exitCode: 1, signal: null });
 });
 
+test("preserves a normal CLI exit code and both output streams", async () => {
+  const result = await callRun(
+    {
+      platform: "linux",
+      execFileImpl: (_file, _args, _options, callback) => {
+        const error = new Error("command exited with status 7");
+        error.code = 7;
+        callback(error, Buffer.from("partial stdout", "utf8"), Buffer.from("validation failed", "utf8"));
+      },
+    },
+    { args: ["project", "list", "--json"] },
+  );
+
+  assert.deepEqual(parseResult(result), {
+    stdout: "partial stdout",
+    stderr: "validation failed",
+    exitCode: 7,
+    signal: null,
+  });
+});
+
 
 test("decodes WSL UTF-16 output and normalizes unsigned exit codes", async () => {
   const diagnostic = "Próba połączenia nie powiodła się. Kod błędu: Wsl/Service/0x8007274c.";
@@ -108,6 +129,8 @@ test("decodes WSL UTF-16 output and normalizes unsigned exit codes", async () =>
 
 test("rejects malformed or out-of-range arguments without running the CLI", () => {
   assert.match(validateCallArgs({ args: ["whoami", 3] }).error, /every arg must be a string/);
+  assert.match(validateCallArgs({ args: ["whoami"], unexpected: true }).error, /only args and timeout/);
+  assert.match(validateCallArgs(["whoami"]).error, /args must be an array/);
   assert.match(validateCallArgs({ args: ["whoami"], timeout: 0 }).error, /timeout must be an integer/);
   assert.match(validateCallArgs({ args: ["whoami"], timeout: 300_001 }).error, /timeout must be an integer/);
   assert.equal(resolveExecutable("linux", {}).file, "/home/milos/.local/bin/nb-studio");
