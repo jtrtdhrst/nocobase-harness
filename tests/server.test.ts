@@ -4,7 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { loadConfig } from "../src/config.js";
 import { NocoBaseClient } from "../src/nocobase.js";
-import { runScenario } from "../src/scenarios.js";
+import { failedScenarioNames, runScenario } from "../src/scenarios.js";
 import { createMcpServer } from "../src/server.js";
 
 const config = loadConfig({ NOCOBASE_URL: "http://127.0.0.1:13000", NOCOBASE_BASE_PATH: "/main/" });
@@ -37,6 +37,31 @@ test("scenario marks an unknown name as failed", async () => {
   });
   assert.equal(result.ok, false);
   assert.match(result.steps[0].detail ?? "", /Unknown scenario/);
+});
+
+test("NocoBase v3 users scenario uses the current route and skips user rows", async () => {
+  let requestedUrl = "";
+  const client = new NocoBaseClient(config, (async (input) => {
+    requestedUrl = String(input);
+    return new Response(JSON.stringify({ data: [], meta: { page: 999999, pageSize: 1, total: 0 } }), { status: 200 });
+  }) as typeof globalThis.fetch);
+  const result = await runScenario("users", { config, client });
+
+  assert.equal(result.ok, true);
+  assert.equal(requestedUrl, "http://127.0.0.1:13000/main/api/users?page=999999&pageSize=1");
+  assert.equal((await runScenario("collections", { config, client })).ok, false);
+});
+
+test("full E2E validation fails when any scenario or step fails", () => {
+  assert.deepEqual(
+    failedScenarioNames([
+      { name: "health", ok: true, steps: [{ name: "healthz", ok: true, status: 200 }] },
+      { name: "collections", ok: false, steps: [{ name: "collections", ok: false, status: 403 }] },
+    ]),
+    ["collections"],
+  );
+  assert.deepEqual(failedScenarioNames([{ name: "empty", ok: true, steps: [] }]), ["empty"]);
+  assert.deepEqual(failedScenarioNames([]), ["no scenario results"]);
 });
 
 test("MCP server exposes the harness tool set over an in-memory transport", async () => {

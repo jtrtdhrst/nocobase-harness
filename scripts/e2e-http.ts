@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { loadConfig } from "../src/config.js";
 import { createHttpServer } from "../src/http.js";
+import { failedScenarioNames } from "../src/scenarios.js";
 import { startStubNocoBase } from "../tests/fixtures/stub-nocobase.js";
 
 function textOf(result: unknown): string {
@@ -23,6 +24,11 @@ function asArray(result: unknown): unknown[] {
   const parsed = JSON.parse(textOf(result));
   if (!Array.isArray(parsed)) throw new Error("Expected an array in tool result");
   return parsed;
+}
+
+function assertScenarioPasses(text: string, label: string): void {
+  const failures = failedScenarioNames([JSON.parse(text)]);
+  if (failures.length > 0) throw new Error(`${label} did not pass: ${failures.join(", ")}`);
 }
 
 async function main(): Promise<void> {
@@ -71,22 +77,19 @@ async function main(): Promise<void> {
     const scenarioText = textOf(
       await client.callTool({ name: "run_e2e_scenario", arguments: { name: "health" } }),
     );
-    if (!/"ok":\s*true/.test(scenarioText)) {
-      throw new Error(`Health scenario did not pass: ${scenarioText}`);
-    }
+    assertScenarioPasses(scenarioText, "Health scenario");
 
     const selected = process.env.E2E_SCENARIO;
     if (selected) {
       const selectedText = textOf(
         await client.callTool({ name: "run_e2e_scenario", arguments: { name: selected } }),
       );
-      if (!/"ok":\s*true/.test(selectedText)) {
-        throw new Error(`Scenario ${selected} did not pass: ${selectedText}`);
-      }
+      assertScenarioPasses(selectedText, `Scenario ${selected}`);
     } else {
       const allText = textOf(await client.callTool({ name: "run_all_e2e_scenarios", arguments: {} }));
-      if (!/"ok":\s*true/.test(allText)) {
-        throw new Error(`Full E2E run did not pass: ${allText}`);
+      const failures = failedScenarioNames(JSON.parse(allText));
+      if (failures.length > 0) {
+        throw new Error(`Full E2E run failed for: ${failures.join(", ")}`);
       }
     }
 

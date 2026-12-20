@@ -25,7 +25,7 @@ MCP server and end-to-end harness for the NocoBase v3 application. The repositor
 | `run_e2e_scenario` | Run one scenario and return every step with its status |
 | `run_all_e2e_scenarios` | Run the full scenario set |
 
-Scenarios: `health`, `api-document`, `collections`, `users`.
+Scenarios: `health`, `api-document`, `users`. The user check targets the NocoBase v3 `/api/users` route on an out-of-range page so it checks access without returning user rows. NocoBase v3 does not provide a generic `/api/collections:list` route; collection APIs must be explicitly exposed by the app.
 
 Authentication on the MCP endpoint is optional. Set `HARNESS_TOKEN` to require `Authorization: Bearer <token>`. NocoBase authentication uses `X-API-Key` when `NOCOBASE_API_KEY` is set, otherwise an optional `auth:signIn` with `NOCOBASE_USERNAME` / `NOCOBASE_PASSWORD`.
 
@@ -40,7 +40,7 @@ Each MCP server used with this harness has its own directory, with configuration
 | `github-mcp/` | GitHub platform | remote HTTP (Cloudflare Access) |
 | `ubuntu-mcp/` | Ubuntu root shell (WSL) | stdio |
 
-See each directory's `README.md` for the endpoint, tools and the verified E2E status (2026-12-19: all configured servers PASS). The Node-based servers are self-contained: run `npm install` and `npm start` inside the directory.
+See each directory's `README.md` for its endpoint, tools and verification steps. The Node-based servers are self-contained: run `npm install` and `npm start` inside the directory.
 
 ## Local development
 
@@ -60,6 +60,8 @@ npm test
 npm run build
 npm run e2e:http      # starts a stub NocoBase + the harness, drives it through a real MCP client
 ```
+
+For the NocoBase Studio CLI bridge, run `npm ci`, `npm test` and `npm run e2e` inside `nocobase-studio-mcp/`. The E2E uses read-only CLI commands through the real stdio MCP transport.
 
 `npm run e2e:browser` runs the Playwright request specs against `NOCOBASE_URL` (default `http://nocobase-v3-beta.localhost`).
 

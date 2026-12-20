@@ -1,6 +1,6 @@
 # NocoBase Studio MCP
 
-Local stdio MCP server that exposes the NocoBase Studio CLI (`nb-studio`) running inside WSL Ubuntu.
+Local stdio MCP server that exposes the NocoBase Studio CLI (`nb-studio`) running inside WSL or Linux.
 
 ## Tool
 
@@ -13,8 +13,9 @@ The server never interprets the CLI output: it forwards arguments and returns th
 ## Execution chain
 
 1. MCP host (OpenCode) starts `node server.js` on Windows.
-2. `server.js` calls `wsl.exe -u milos -- /home/milos/.local/bin/nb-studio <args>`.
-3. `nb-studio` runs inside the WSL2 Ubuntu distribution with the authenticated CLI profile.
+2. On Windows, `server.js` calls `wsl.exe -u milos -- /home/milos/.local/bin/nb-studio <args>`.
+3. On Linux/WSL, `server.js` calls `/home/milos/.local/bin/nb-studio <args>` directly.
+4. `nb-studio` runs with the authenticated CLI profile.
 
 ## Requirements
 
@@ -22,6 +23,8 @@ The server never interprets the CLI output: it forwards arguments and returns th
 - User `milos` present.
 - `nb-studio` installed and executable in WSL (`/home/milos/.local/bin/nb-studio`).
 - An authenticated `nb-studio` profile (API key).
+
+The executable path can be overridden with `NB_STUDIO_BIN` on Linux. On Windows, use `NB_STUDIO_WSL_PATH`, `NB_STUDIO_WSL_USER` and, if needed, `NB_STUDIO_WSL_EXE`. The per-call timeout defaults to 60 seconds and is limited to 5 minutes.
 
 ## Configuration
 
@@ -44,6 +47,15 @@ npm start
 ```
 
 The server is self-contained: the only dependency is `@modelcontextprotocol/sdk`.
+
+## Verification
+
+```sh
+npm test
+npm run e2e
+```
+
+The E2E command starts this MCP over stdio and checks `nb-studio --version`, `whoami --json`, `project list --json` and `issue search --limit 1 --json`. These checks are read-only and require an authenticated `nb-studio` profile.
 
 ## E2E status (2026-12-19)
 

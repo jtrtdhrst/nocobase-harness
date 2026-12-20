@@ -50,8 +50,11 @@ export const scenarios: Scenario[] = [
     run: async ({ client }) => [step("GET /api/healthz", await client.health())],
   },
   endpoint("api-document", "Swagger API document is available", "swagger"),
-  endpoint("collections", "Collection list is readable", "collections:list?pageSize=1"),
-  endpoint("users", "User list is readable", "users:list?pageSize=1"),
+  endpoint(
+    "users",
+    "The NocoBase v3 user-management route is readable without returning user rows",
+    "users?page=999999&pageSize=1",
+  ),
 ];
 
 export function listScenarios(): Array<{ name: string; description: string }> {
@@ -79,4 +82,19 @@ export async function runAllScenarios(context: ScenarioContext): Promise<Scenari
     results.push(await runScenario(scenario.name, context));
   }
   return results;
+}
+
+export function failedScenarioNames(results: unknown): string[] {
+  if (!Array.isArray(results) || results.length === 0) return ["no scenario results"];
+
+  const failed: string[] = [];
+  results.forEach((result, index) => {
+    const record = result && typeof result === "object" ? (result as Record<string, unknown>) : undefined;
+    const name = typeof record?.name === "string" ? record.name : `scenario ${index + 1}`;
+    const steps = record?.steps;
+    const hasFailedStep =
+      !Array.isArray(steps) || steps.length === 0 || steps.some((entry) => !entry || typeof entry !== "object" || (entry as Record<string, unknown>).ok !== true);
+    if (record?.ok !== true || hasFailedStep) failed.push(name);
+  });
+  return failed;
 }
