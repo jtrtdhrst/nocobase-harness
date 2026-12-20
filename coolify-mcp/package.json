@@ -4,7 +4,8 @@
   "private": true,
   "description": "stdio MCP server for the Coolify API, backed by @masonator/coolify-mcp",
   "scripts": {
-    "start": "coolify-mcp"
+    "start": "coolify-mcp",
+    "test": "node test-tools.js"
   },
   "dependencies": {
     "@masonator/coolify-mcp": "^3.10.1"

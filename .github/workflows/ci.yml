@@ -30,6 +30,9 @@ jobs:
       - name: Install Coolify MCP package
         run: npm ci
         working-directory: coolify-mcp
+      - name: Test Coolify MCP tool catalog
+        run: npm test
+        working-directory: coolify-mcp
       - name: Install Studio MCP dependencies
         run: npm ci
         working-directory: nocobase-studio-mcp
