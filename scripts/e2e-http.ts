@@ -69,6 +69,25 @@ async function main(): Promise<void> {
       if (!names.includes(name)) throw new Error(`Missing MCP tool: ${name}`);
     }
 
+    const directHealth = JSON.parse(
+      textOf(await client.callTool({ name: "nocobase_health", arguments: {} })),
+    ) as { ok?: boolean; status?: number };
+    if (!directHealth.ok || directHealth.status !== 200) {
+      throw new Error(`nocobase_health failed with status ${directHealth.status ?? "unknown"}`);
+    }
+
+    const requestHealth = JSON.parse(
+      textOf(
+        await client.callTool({
+          name: "nocobase_request",
+          arguments: { method: "GET", path: "healthz" },
+        }),
+      ),
+    ) as { ok?: boolean; status?: number };
+    if (!requestHealth.ok || requestHealth.status !== 200) {
+      throw new Error(`nocobase_request healthz failed with status ${requestHealth.status ?? "unknown"}`);
+    }
+
     const listed = asArray(await client.callTool({ name: "list_e2e_scenarios", arguments: {} }));
     if (!listed.some((entry) => (entry as { name?: string }).name === "health")) {
       throw new Error("list_e2e_scenarios did not report the health scenario");

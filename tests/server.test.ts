@@ -64,30 +64,57 @@ test("full E2E validation fails when any scenario or step fails", () => {
   assert.deepEqual(failedScenarioNames([]), ["no scenario results"]);
 });
 
-test("MCP server exposes the harness tool set over an in-memory transport", async () => {
+test("all five MCP tools work over an in-memory transport", async () => {
   const server = createMcpServer(config, new NocoBaseClient(config, fakeFetch(200, { ok: true })));
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   const client = new Client({ name: "unit-client", version: "1.0.0" });
   await client.connect(clientTransport);
 
-  const { tools } = await client.listTools();
-  assert.deepEqual(
-    tools.map((tool) => tool.name).sort(),
-    [
-      "list_e2e_scenarios",
-      "nocobase_health",
-      "nocobase_request",
-      "run_all_e2e_scenarios",
-      "run_e2e_scenario",
-    ],
-  );
+  const decode = (result: { content?: unknown }) => {
+    const content = result.content as Array<{ type?: string; text?: string }> | undefined;
+    const text = content?.find((entry) => entry.type === "text")?.text;
+    assert.ok(text, "MCP tool should return JSON text");
+    return JSON.parse(text);
+  };
 
-  const result = await client.callTool({ name: "run_e2e_scenario", arguments: { name: "health" } });
-  const content = result.content as Array<{ type?: string; text?: string }> | undefined;
-  const text = content?.find((entry) => entry.type === "text")?.text ?? "";
-  assert.match(text, /"ok": true/);
+  try {
+    const { tools } = await client.listTools();
+    assert.deepEqual(
+      tools.map((tool) => tool.name).sort(),
+      [
+        "list_e2e_scenarios",
+        "nocobase_health",
+        "nocobase_request",
+        "run_all_e2e_scenarios",
+        "run_e2e_scenario",
+      ],
+    );
 
-  await client.close();
-  await server.close();
+    const scenarios = decode(await client.callTool({ name: "list_e2e_scenarios", arguments: {} }));
+    assert.deepEqual(scenarios.map((scenario: { name: string }) => scenario.name), ["health", "api-document", "users"]);
+
+    const health = decode(await client.callTool({ name: "nocobase_health", arguments: {} }));
+    assert.equal(health.ok, true);
+    assert.equal(health.status, 200);
+
+    const request = decode(
+      await client.callTool({ name: "nocobase_request", arguments: { method: "GET", path: "healthz" } }),
+    );
+    assert.equal(request.ok, true);
+    assert.equal(request.status, 200);
+
+    const one = decode(await client.callTool({ name: "run_e2e_scenario", arguments: { name: "health" } }));
+    assert.equal(one.ok, true);
+    assert.deepEqual(one.steps.map((entry: { name: string }) => entry.name), ["GET /api/healthz"]);
+
+    const all = decode(await client.callTool({ name: "run_all_e2e_scenarios", arguments: {} }));
+    assert.deepEqual(all.map((scenario: { name: string }) => scenario.name), ["health", "api-document", "users"]);
+    assert.ok(all.every((scenario: { ok: boolean; steps: Array<{ ok: boolean }> }) =>
+      scenario.ok && scenario.steps.every((entry) => entry.ok),
+    ));
+  } finally {
+    await client.close();
+    await server.close();
+  }
 });
