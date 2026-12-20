@@ -71,7 +71,8 @@ test("all five MCP tools work over an in-memory transport", async () => {
   const client = new Client({ name: "unit-client", version: "1.0.0" });
   await client.connect(clientTransport);
 
-  const decode = (result: { content?: unknown }) => {
+  const decode = (value: unknown) => {
+    const result = value as { content?: unknown };
     const content = result.content as Array<{ type?: string; text?: string }> | undefined;
     const text = content?.find((entry) => entry.type === "text")?.text;
     assert.ok(text, "MCP tool should return JSON text");
