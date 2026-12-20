@@ -13,6 +13,18 @@ function fakeFetch(status: number, body: unknown): typeof globalThis.fetch {
   return (async () => new Response(JSON.stringify(body), { status })) as typeof globalThis.fetch;
 }
 
+function parseToolJson(result: unknown): unknown {
+  const content = (result as { content?: unknown }).content;
+  assert.ok(Array.isArray(content), "expected MCP content array");
+  const entry = content.find(
+    (item: unknown) =>
+      item && typeof item === "object" && (item as { type?: unknown }).type === "text" &&
+      typeof (item as { text?: unknown }).text === "string",
+  ) as { text: string } | undefined;
+  assert.ok(entry?.text, "expected JSON text result");
+  return JSON.parse(entry.text) as unknown;
+}
+
 test("config normalizes the base path and HTTP settings", () => {
   assert.equal(config.basePath, "/main");
   assert.equal(config.mcpPath, "/mcp");
@@ -64,30 +76,81 @@ test("full E2E validation fails when any scenario or step fails", () => {
   assert.deepEqual(failedScenarioNames([]), ["no scenario results"]);
 });
 
-test("MCP server exposes the harness tool set over an in-memory transport", async () => {
-  const server = createMcpServer(config, new NocoBaseClient(config, fakeFetch(200, { ok: true })));
+test("MCP transport covers every tool action and labels the write-capable request", async () => {
+  const requests: Array<{ url: string; method: string; body?: string }> = [];
+  const clientImpl = new NocoBaseClient(config, (async (input, init) => {
+    requests.push({ url: String(input), method: init?.method ?? "GET", body: init?.body as string | undefined });
+    return new Response(JSON.stringify({ method: init?.method ?? "GET", ok: true }), { status: 200 });
+  }) as typeof globalThis.fetch);
+  const server = createMcpServer(config, clientImpl);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   const client = new Client({ name: "unit-client", version: "1.0.0" });
   await client.connect(clientTransport);
 
-  const { tools } = await client.listTools();
-  assert.deepEqual(
-    tools.map((tool) => tool.name).sort(),
-    [
+  try {
+    const { tools } = await client.listTools();
+    assert.deepEqual(tools.map((tool) => tool.name).sort(), [
       "list_e2e_scenarios",
       "nocobase_health",
       "nocobase_request",
       "run_all_e2e_scenarios",
       "run_e2e_scenario",
-    ],
-  );
+    ]);
 
-  const result = await client.callTool({ name: "run_e2e_scenario", arguments: { name: "health" } });
-  const content = result.content as Array<{ type?: string; text?: string }> | undefined;
-  const text = content?.find((entry) => entry.type === "text")?.text ?? "";
-  assert.match(text, /"ok": true/);
+    const requestTool = tools.find((tool) => tool.name === "nocobase_request");
+    assert.equal(requestTool?.annotations?.readOnlyHint, false);
+    assert.equal(requestTool?.annotations?.destructiveHint, true);
+    assert.equal(requestTool?.annotations?.idempotentHint, false);
+    assert.equal(requestTool?.annotations?.openWorldHint, true);
 
-  await client.close();
-  await server.close();
+    const health = parseToolJson(await client.callTool({ name: "nocobase_health", arguments: {} })) as {
+      ok?: boolean;
+      status?: number;
+    };
+    assert.equal(health.ok, true);
+    assert.equal(health.status, 200);
+
+    const listed = parseToolJson(await client.callTool({ name: "list_e2e_scenarios", arguments: {} })) as Array<{
+      name: string;
+    }>;
+    assert.deepEqual(listed.map((scenario) => scenario.name), ["health", "api-document", "users"]);
+
+    const defaultRequest = parseToolJson(
+      await client.callTool({ name: "nocobase_request", arguments: { path: "healthz" } }),
+    ) as { ok?: boolean; status?: number };
+    assert.equal(defaultRequest.ok, true);
+    assert.equal(defaultRequest.status, 200);
+
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
+      const body = { source: "mcp-action-test", method };
+      const result = parseToolJson(
+        await client.callTool({ name: "nocobase_request", arguments: { method, path: "e2e-echo", body } }),
+      ) as { ok?: boolean; status?: number };
+      assert.equal(result.ok, true, `${method} request should succeed`);
+      assert.equal(result.status, 200, `${method} request should return 200`);
+      assert.equal(requests.at(-1)?.method, method);
+      assert.deepEqual(JSON.parse(requests.at(-1)?.body ?? "{}"), body);
+    }
+
+    for (const name of listed.map((scenario) => scenario.name)) {
+      const result = parseToolJson(
+        await client.callTool({ name: "run_e2e_scenario", arguments: { name } }),
+      ) as { name?: string; ok?: boolean; steps?: Array<{ ok?: boolean }> };
+      assert.equal(result.name, name);
+      assert.equal(result.ok, true);
+      assert.ok(result.steps?.length);
+      assert.ok(result.steps?.every((step) => step.ok === true));
+    }
+
+    const all = parseToolJson(await client.callTool({ name: "run_all_e2e_scenarios", arguments: {} })) as Array<{
+      name?: string;
+      ok?: boolean;
+    }>;
+    assert.deepEqual(all.map((scenario) => scenario.name), listed.map((scenario) => scenario.name));
+    assert.ok(all.every((scenario) => scenario.ok === true));
+  } finally {
+    await client.close();
+    await server.close();
+  }
 });
