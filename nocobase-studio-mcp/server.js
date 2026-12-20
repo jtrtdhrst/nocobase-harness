@@ -12,6 +12,7 @@ const MAX_TIMEOUT_MS = 300_000;
 const MAX_ARGS = 128;
 const MAX_ARG_LENGTH = 8_192;
 const MAX_MEMORY_BYTES = 16 * 1024;
+const MAX_KNOWLEDGE_BYTES = 16 * 1024;
 const MEMORY_WARNING_BYTES = 4 * 1024;
 const MAX_MEMORY_FILES = 50;
 const MEMORY_WARNING_COUNT = 45;
@@ -391,10 +392,146 @@ function memoryToolDefinitions() {
   ];
 }
 
+function validateKnowledgeInput(name, input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { error: "arguments must be an object" };
+  const allowedByTool = {
+    knowledge_list: ["projectId"],
+    knowledge_read: ["docId", "projectId", "version"],
+    knowledge_create: ["scope", "projectId", "kind", "title", "slug", "summary", "content"],
+    knowledge_update: ["docId", "expectedVersion", "title", "summary", "content", "note"],
+    knowledge_delete: ["docId"],
+    knowledge_restore: ["docId"],
+  };
+  const allowed = allowedByTool[name];
+  if (!allowed) return { error: "unknown knowledge tool" };
+  if (Object.keys(input).some((key) => !allowed.includes(key))) return { error: `only ${allowed.join(", ")} arguments are supported` };
+  const identifier = (value) => typeof value === "string" && value.length > 0 && value.length <= 200 && !value.includes("\0");
+  if (input.projectId !== undefined && !identifier(input.projectId)) return { error: "projectId must be a non-empty string without NUL bytes" };
+  if (input.docId !== undefined && !identifier(input.docId)) return { error: "docId must be a non-empty string without NUL bytes" };
+  if (["knowledge_read", "knowledge_update", "knowledge_delete", "knowledge_restore"].includes(name) && !identifier(input.docId)) {
+    return { error: "docId is required" };
+  }
+  if (name === "knowledge_read" && input.version !== undefined && (!Number.isInteger(input.version) || input.version < 1)) {
+    return { error: "version must be a positive integer" };
+  }
+  if (name === "knowledge_update" && (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 1)) {
+    return { error: "expectedVersion must be a positive integer from the last read" };
+  }
+  if (name === "knowledge_create") {
+    if (!["project", "system"].includes(input.scope)) return { error: "scope must be project or system" };
+    if (input.scope === "project" && !identifier(input.projectId)) return { error: "projectId is required for project knowledge" };
+    if (input.scope === "system" && input.projectId !== undefined) return { error: "projectId is not used for system knowledge" };
+    if (input.kind !== undefined && !["article", "folder"].includes(input.kind)) return { error: "kind must be article or folder" };
+    if (typeof input.title !== "string" || !input.title.trim() || input.title.length > 200 || input.title.includes("\0")) {
+      return { error: "title must be a non-empty string of at most 200 characters" };
+    }
+    if (input.slug !== undefined && (typeof input.slug !== "string" || !MEMORY_SLUG.test(input.slug))) return { error: "slug must use lowercase letters, digits, and single hyphens" };
+    if (input.summary !== undefined && (typeof input.summary !== "string" || input.summary.length > 1_000 || input.summary.includes("\0"))) {
+      return { error: "summary must be at most 1000 characters without NUL bytes" };
+    }
+    if ((input.kind || "article") === "article" && typeof input.content !== "string") return { error: "content is required for an article" };
+    if ((input.kind || "article") === "folder" && input.content !== undefined) return { error: "folders do not accept content" };
+  }
+  if (name === "knowledge_update") {
+    if (![input.title, input.summary, input.content, input.note].some((value) => value !== undefined)) return { error: "at least one of title, summary, content or note is required" };
+    if (input.title !== undefined && (typeof input.title !== "string" || !input.title.trim() || input.title.length > 200 || input.title.includes("\0"))) {
+      return { error: "title must be a non-empty string of at most 200 characters" };
+    }
+    if (input.summary !== undefined && (typeof input.summary !== "string" || input.summary.length > 1_000 || input.summary.includes("\0"))) {
+      return { error: "summary must be at most 1000 characters without NUL bytes" };
+    }
+    for (const key of ["content", "note"]) {
+      if (input[key] !== undefined && (typeof input[key] !== "string" || input[key].includes("\0"))) return { error: `${key} must be a string without NUL bytes` };
+    }
+    if (input.content !== undefined && Buffer.byteLength(input.content, "utf8") > MAX_KNOWLEDGE_BYTES) {
+      return { error: `content must be at most ${MAX_KNOWLEDGE_BYTES} bytes` };
+    }
+  }
+  if (name === "knowledge_create" && input.content !== undefined &&
+      (input.content.includes("\0") || Buffer.byteLength(input.content, "utf8") > MAX_KNOWLEDGE_BYTES)) {
+    return { error: `content must be a string without NUL bytes and at most ${MAX_KNOWLEDGE_BYTES} bytes` };
+  }
+  return { input };
+}
+
+function buildKnowledgeArgs(name, input) {
+  const args = ["kb"];
+  if (name === "knowledge_list") {
+    args.push("list");
+    if (input.projectId) args.push("--project", input.projectId);
+  } else if (name === "knowledge_read") {
+    args.push("read", input.docId);
+    if (input.projectId) args.push("--project", input.projectId);
+    if (input.version !== undefined) args.push("--version", String(input.version));
+  } else if (name === "knowledge_create") {
+    args.push("doc", "create", "--scope", input.scope, "--kind", input.kind || "article", "--title", input.title);
+    if (input.scope === "project") args.push("--owner", input.projectId);
+    for (const key of ["slug", "summary", "content"]) {
+      if (input[key] !== undefined) args.push(`--${key}`, input[key]);
+    }
+  } else if (name === "knowledge_update") {
+    args.push("doc", "update", input.docId, "--expected-version", String(input.expectedVersion));
+    for (const key of ["title", "summary", "content", "note"]) {
+      if (input[key] !== undefined) args.push(`--${key}`, input[key]);
+    }
+  } else if (name === "knowledge_delete") {
+    args.push("doc", "archive", input.docId, "--yes");
+  } else if (name === "knowledge_restore") {
+    args.push("doc", "restore", input.docId);
+  }
+  args.push("--json");
+  return args;
+}
+
+function knowledgeToolDefinitions() {
+  const projectId = { type: "string", description: "NocoBase Studio project id; pass this to scope list/read to include project documents." };
+  const docId = { type: "string", description: "Knowledge document id returned by knowledge_list or knowledge_create." };
+  return [
+    { name: "knowledge_list", title: "List knowledge documents", description: "List system knowledge and, when projectId is supplied, that project's knowledge documents.", inputSchema: { type: "object", properties: { projectId }, additionalProperties: false }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } },
+    { name: "knowledge_read", title: "Read a knowledge document", description: "Read the latest or a selected version of one Knowledge document through nb-studio.", inputSchema: { type: "object", properties: { docId, projectId, version: { type: "integer", minimum: 1 } }, required: ["docId"], additionalProperties: false }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } },
+    { name: "knowledge_create", title: "Create a knowledge document", description: "Create an article or folder in project or system Knowledge. Project scope requires projectId; articles require Markdown content.", inputSchema: { type: "object", properties: { scope: { type: "string", enum: ["project", "system"] }, projectId, kind: { type: "string", enum: ["article", "folder"] }, title: { type: "string" }, slug: { type: "string", pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" }, summary: { type: "string" }, content: { type: "string", description: "Markdown for an article, maximum 16 KB." } }, required: ["scope", "title"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } },
+    { name: "knowledge_update", title: "Edit a knowledge document", description: "Save a new version of a Knowledge document using expectedVersion from its latest read; stale edits are rejected by NocoBase Studio.", inputSchema: { type: "object", properties: { docId, expectedVersion: { type: "integer", minimum: 1 }, title: { type: "string" }, summary: { type: "string" }, content: { type: "string", description: "Replacement Markdown, maximum 16 KB." }, note: { type: "string" } }, required: ["docId", "expectedVersion"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } },
+    { name: "knowledge_delete", title: "Archive a knowledge document", description: "Remove a document from the active Knowledge tree and search. NocoBase Studio exposes archive, not permanent deletion; an editor can restore it with knowledge_restore.", inputSchema: { type: "object", properties: { docId }, required: ["docId"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true } },
+    { name: "knowledge_restore", title: "Restore a knowledge document", description: "Restore an archived Knowledge document to the active tree.", inputSchema: { type: "object", properties: { docId }, required: ["docId"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } },
+  ];
+}
+
 function createServer({ execFileImpl = execFile, platform = process.platform, env = process.env, cwd = process.cwd() } = {}) {
-  const server = new Server({ name: "nocobase-studio-mcp", version: "1.2.0" }, { capabilities: { tools: {} } });
+  const server = new Server({ name: "nocobase-studio-mcp", version: "1.3.0" }, { capabilities: { tools: {} } });
   const executable = resolveExecutable(platform, env);
   let wslQueue = Promise.resolve();
+  const runCli = (args, timeout) => {
+    const invoke = () => new Promise((resolve) => {
+      try {
+        execFileImpl(
+          executable.file,
+          [...executable.prefixArgs, ...args],
+          { timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true, encoding: "buffer" },
+          (error, stdout, stderr) => {
+            const timedOut = Boolean(error && isTimedOut(error));
+            const result = {
+              stdout: decodeProcessOutput(stdout),
+              stderr: decodeProcessOutput(stderr),
+              exitCode: error ? normalizeExitCode(error) : 0,
+              signal: error?.signal || null,
+            };
+            if (timedOut) {
+              result.timedOut = true;
+              if (!result.stderr) result.stderr = `Command timed out after ${timeout} ms${error.signal ? ` (${error.signal})` : ""}`;
+            }
+            if (error && !result.stderr) result.stderr = error.message;
+            resolve(textResult(result));
+          },
+        );
+      } catch (error) {
+        resolve(textResult({ stdout: "", stderr: error instanceof Error ? error.message : String(error), exitCode: 1, signal: null }));
+      }
+    });
+    if (platform !== "win32") return invoke();
+    const result = wslQueue.then(invoke, invoke);
+    wslQueue = result.then(() => undefined, () => undefined);
+    return result;
+  };
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
@@ -420,6 +557,7 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
         _meta: { securitySchemes: [{ type: "oauth2", scopes: [] }] },
       },
       ...memoryToolDefinitions(),
+      ...knowledgeToolDefinitions(),
     ],
   }));
 
@@ -427,53 +565,15 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
     if (request.params.name.startsWith("project_memory_")) {
       return callProjectMemoryTool(request.params.name, request.params.arguments, env, cwd);
     }
+    if (request.params.name.startsWith("knowledge_")) {
+      const parsed = validateKnowledgeInput(request.params.name, request.params.arguments);
+      if (parsed.error) return toolError("INVALID_ARGUMENT", parsed.error);
+      return runCli(buildKnowledgeArgs(request.params.name, parsed.input), DEFAULT_TIMEOUT_MS);
+    }
     if (request.params.name !== "run") throw new Error("Unknown tool");
     const parsed = validateCallArgs(request.params.arguments);
     if (parsed.error) return textResult({ stdout: "", stderr: parsed.error, exitCode: 2, signal: null });
-
-    const invoke = () => new Promise((resolve) => {
-      try {
-        execFileImpl(
-          executable.file,
-          [...executable.prefixArgs, ...parsed.args],
-          { timeout: parsed.timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true, encoding: "buffer" },
-          (error, stdout, stderr) => {
-            const timedOut = Boolean(error && isTimedOut(error));
-            const result = {
-              stdout: decodeProcessOutput(stdout),
-              stderr: decodeProcessOutput(stderr),
-              exitCode: error ? normalizeExitCode(error) : 0,
-              signal: error?.signal || null,
-            };
-            if (timedOut) {
-              result.timedOut = true;
-              if (!result.stderr) {
-                result.stderr = `Command timed out after ${parsed.timeout} ms${error.signal ? ` (${error.signal})` : ""}`;
-              }
-            }
-            if (error && !result.stderr) result.stderr = error.message;
-            resolve(textResult(result));
-          },
-        );
-      } catch (error) {
-        resolve(
-          textResult({
-            stdout: "",
-            stderr: error instanceof Error ? error.message : String(error),
-            exitCode: 1,
-            signal: null,
-          }),
-        );
-      }
-    });
-
-    if (platform !== "win32") return invoke();
-
-    // WSL startup is unreliable when several wsl.exe processes enter at once.
-    // Keep requests concurrent at the MCP boundary, but run their CLI processes one at a time.
-    const result = wslQueue.then(invoke, invoke);
-    wslQueue = result.then(() => undefined, () => undefined);
-    return result;
+    return runCli(parsed.args, parsed.timeout);
   });
 
   return server;

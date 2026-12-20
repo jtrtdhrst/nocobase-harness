@@ -27,6 +27,18 @@ function decodeMemoryResult(result, command) {
   return JSON.parse(entry.text);
 }
 
+function decodeCliEnvelope(result, command) {
+  const payload = decodeToolResult(result, command);
+  let envelope;
+  try {
+    envelope = JSON.parse(payload.stdout);
+  } catch {
+    throw new Error(`${command}: nb-studio returned invalid JSON`);
+  }
+  if (!envelope.ok) throw new Error(`${command}: ${envelope.error?.code || "nb-studio failed"}: ${envelope.error?.message || ""}`);
+  return envelope.result?.data;
+}
+
 function memoryContent(body, modified) {
   return `---\nname: Project memory E2E\ndescription: Check project memory through MCP\ntype: project\nmodified: ${modified}\n---\n\n${body}\n`;
 }
@@ -92,6 +104,50 @@ async function exerciseMemoryCrud(client, workspaceRoot) {
   console.log("PASS project memory list/read/create/update/delete on a temporary task branch");
 }
 
+async function exerciseKnowledgeCrud(client, projectId) {
+  const slug = `mcp-e2e-${Date.now()}`;
+  const title = `Temporary MCP E2E ${slug}`;
+  const initialContent = "Temporary knowledge document created by the MCP E2E test.";
+  const updatedContent = "Temporary knowledge document edited by the MCP E2E test.";
+  let docId;
+  let archived = false;
+  try {
+    const before = decodeCliEnvelope(await client.callTool({ name: "knowledge_list", arguments: { projectId } }), "knowledge_list before");
+    assert.ok(Array.isArray(before));
+    assert.equal(before.some((doc) => doc.slug === slug), false);
+
+    decodeToolResult(await client.callTool({
+      name: "knowledge_create",
+      arguments: { scope: "project", projectId, title, slug, summary: "Temporary E2E fixture; archived after testing.", content: initialContent },
+    }), "knowledge_create");
+
+    const afterCreate = decodeCliEnvelope(await client.callTool({ name: "knowledge_list", arguments: { projectId } }), "knowledge_list after create");
+    const created = afterCreate.find((doc) => doc.slug === slug);
+    assert.ok(created, "created knowledge document must appear in the project list");
+    docId = created.id;
+
+    const read = decodeCliEnvelope(await client.callTool({ name: "knowledge_read", arguments: { docId, projectId } }), "knowledge_read after create");
+    assert.ok(JSON.stringify(read).includes(initialContent));
+
+    decodeToolResult(await client.callTool({
+      name: "knowledge_update",
+      arguments: { docId, expectedVersion: created.version, content: updatedContent, note: "E2E edit" },
+    }), "knowledge_update");
+    const afterUpdate = decodeCliEnvelope(await client.callTool({ name: "knowledge_read", arguments: { docId, projectId } }), "knowledge_read after update");
+    assert.ok(JSON.stringify(afterUpdate).includes(updatedContent));
+
+    decodeToolResult(await client.callTool({ name: "knowledge_delete", arguments: { docId } }), "knowledge_delete");
+    archived = true;
+    const afterDelete = decodeCliEnvelope(await client.callTool({ name: "knowledge_list", arguments: { projectId } }), "knowledge_list after archive");
+    assert.equal(afterDelete.some((doc) => doc.slug === slug), false);
+    console.log("PASS Knowledge list/create/read/update/delete (archive) against NocoBase Studio");
+  } finally {
+    if (docId && !archived) {
+      await client.callTool({ name: "knowledge_delete", arguments: { docId } }).catch(() => undefined);
+    }
+  }
+}
+
 async function main() {
   const workspaceRoot = createMemoryFixture();
   const transport = new StdioClientTransport({
@@ -115,6 +171,12 @@ async function main() {
       "project_memory_create",
       "project_memory_update",
       "project_memory_delete",
+      "knowledge_list",
+      "knowledge_read",
+      "knowledge_create",
+      "knowledge_update",
+      "knowledge_delete",
+      "knowledge_restore",
     ]);
 
     const commands = process.env.NB_STUDIO_E2E_MEMORY_ONLY === "1" ? [] : [
@@ -124,13 +186,22 @@ async function main() {
       ["project", "list", "--json"],
       ["issue", "search", "--limit", "1", "--json"],
     ];
+    let crmProjectId;
     for (const args of commands) {
       const command = args.join(" ");
-      decodeToolResult(await client.callTool({ name: "run", arguments: { args } }), command);
+      const payload = decodeToolResult(await client.callTool({ name: "run", arguments: { args } }), command);
+      if (args[0] === "project" && args[1] === "list") {
+        const projects = JSON.parse(payload.stdout).result?.data || [];
+        crmProjectId = projects.find((project) => project.name === "NocoBase CRM")?.id;
+      }
       console.log(`PASS ${command}`);
     }
     if (process.env.NB_STUDIO_E2E_MEMORY_ONLY === "1") console.log("SKIP live nb-studio CLI checks (memory-only mode)");
     await exerciseMemoryCrud(client, workspaceRoot);
+    if (commands.length) {
+      if (!crmProjectId) throw new Error("NocoBase CRM project was not found by project list");
+      await exerciseKnowledgeCrud(client, crmProjectId);
+    }
     const parallelCommands = process.env.NB_STUDIO_E2E_MEMORY_ONLY === "1" ? [] : [
       ["whoami", "--json"],
       ["issue", "search", "--limit", "1", "--json"],

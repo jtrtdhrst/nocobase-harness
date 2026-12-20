@@ -12,6 +12,12 @@ Local stdio MCP server that exposes the NocoBase Studio CLI (`nb-studio`) runnin
 | `project_memory_create` | `{ repoPath?: string, slug: string, content: string }` | New memory file in the current task branch |
 | `project_memory_update` | `{ repoPath?: string, slug: string, expectedSha256: string, content: string }` | Updated memory file, rejecting stale hashes |
 | `project_memory_delete` | `{ repoPath?: string, slug: string, expectedSha256: string }` | Deleted memory file, rejecting stale hashes |
+| `knowledge_list` | `{ projectId?: string }` | System and selected project documents |
+| `knowledge_read` | `{ docId: string, projectId?: string, version?: number }` | Document content and metadata from NocoBase Studio |
+| `knowledge_create` | `{ scope, projectId?, kind?, title, slug?, summary?, content? }` | Article or folder created through `nb-studio` |
+| `knowledge_update` | `{ docId, expectedVersion, title?, summary?, content?, note? }` | New document version, using Studio's stale-version check |
+| `knowledge_delete` | `{ docId }` | Archived document (soft delete) |
+| `knowledge_restore` | `{ docId }` | Restored archived document |
 
 The server does not parse nb-studio's JSON output. It captures process output as bytes, decodes UTF-8 and WSL UTF-16 diagnostics, and normalizes non-shell-sized process error codes to `1`. It does not retry commands, so it cannot duplicate a mutation after an uncertain transport failure.
 
@@ -22,6 +28,12 @@ The project memory tools operate on `.nb-studio/memory/<slug>.md` in a local Git
 `project_memory_create`, `project_memory_update` and `project_memory_delete` only write on a named branch other than the repository's default branch. The tool finds the default branch through `origin/HEAD`; set `NB_STUDIO_MEMORY_DEFAULT_BRANCH` when the clone does not have that symbolic ref. Writes stay uncommitted in the worktree so the agent can include them in the task's ordinary commit and pull request. The MCP does not push, merge, or change Studio's default-branch memory directly.
 
 Create and update require YAML front matter with `name`, `description` (up to 200 characters), `type` (`feedback`, `project` or `reference`) and `modified` (`YYYY-MM-DD`). Memory slugs use lowercase letters, digits and hyphens. Entries are limited to 16 KB; the tool returns a warning over 4 KB and blocks adding a 51st entry. Update and delete require the SHA-256 returned by list or read to prevent changing a file that has since changed.
+
+## Knowledge tools
+
+The Knowledge tools call the matching `nb-studio kb` command and pass its JSON result through. List/read accept a project id to include project knowledge. Create accepts `project` or `system` scope; project scope requires `projectId`. Update requires `expectedVersion` from the last read and saves a new version. All operations use the current `nb-studio` identity and therefore require the corresponding read/edit permission.
+
+`knowledge_delete` uses NocoBase Studio's `kb doc archive` command. This removes a document from the active tree and search but does not permanently erase it; `knowledge_restore` can bring it back. The wrapper does not invent a hard-delete endpoint that `nb-studio` does not expose.
 
 ## Execution chain
 
@@ -68,7 +80,7 @@ npm test
 npm run e2e
 ```
 
-The E2E command starts this MCP over stdio, checks the live `nb-studio` identity/project/memory read commands, then exercises memory list/read/create/update/delete against a temporary Git repository and removes the fixture. The temporary changes never touch a real repository. It also submits two read-only MCP calls concurrently to verify WSL launch serialization and response pairing. The CLI checks require an authenticated `nb-studio` profile.
+The E2E command starts this MCP over stdio, checks live `nb-studio` identity/project/memory reads, then exercises memory CRUD against a temporary Git repository. It also creates a uniquely named temporary article in the selected NocoBase CRM project, reads and edits it, then archives it and verifies it is no longer in the active list. The E2E does not edit the existing project documents; the archived fixture remains available under Show archived. It also submits two read-only MCP calls concurrently to verify WSL launch serialization and response pairing. The live checks require an authenticated `nb-studio` profile with project Knowledge edit access.
 
 For isolated MCP memory CRUD verification on a machine without the `nb-studio` executable, run `NB_STUDIO_E2E_MEMORY_ONLY=1 npm run e2e`. This skips only the live CLI calls; it still starts the actual stdio MCP server and runs all five memory operations against the temporary Git worktree.
 
@@ -78,8 +90,8 @@ For isolated MCP memory CRUD verification on a machine without the `nb-studio` e
 - `whoami --json` -> authenticated profile, `Super Admin`.
 - `access me --json` -> roles `contributor`, `owner`, superuser.
 - `memory list --json` -> NocoBase CRM repository connected, 0 memories on its default branch at check time.
-- `npm test` -> all 15 MCP tests passed, including CRUD, branch protection, stale-write rejection, concurrent edits and memory limits.
-- Full `npm run e2e` -> exit 0 against the signed-in WSL `nb-studio` CLI; it checked version, identity, live memory/project/issue reads, concurrent reads and memory CRUD in a temporary task branch.
+- `npm test` -> all 17 MCP tests passed, including memory CRUD, Knowledge command mapping, branch protection, stale-write rejection, concurrent edits and memory limits.
+- Full `npm run e2e` -> exit 0 against the signed-in WSL `nb-studio` CLI; it checked version, identity, live Knowledge/project/memory/issue reads, memory CRUD in a temporary task branch, Knowledge article CRUD/archive and concurrent reads.
 - Timeout handling: `timeout: 1` returns structured JSON with `signal: "SIGTERM"`.
 - Two parallel `run` calls both return structured JSON. The MCP queues `wsl.exe` launches because concurrent WSL startups have intermittently failed; native Linux invocations remain concurrent.
-- Project memory CRUD runs only in an isolated temporary task branch; the test removes its fixture after completion.
+- Project memory CRUD runs only in an isolated temporary task branch; the test removes its fixture after completion. The temporary Knowledge article was archived, leaving the two existing active CRM documents unchanged.

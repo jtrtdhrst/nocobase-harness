@@ -279,8 +279,15 @@ test("lists typed project memory tools alongside the CLI bridge", async () => {
       "project_memory_create",
       "project_memory_update",
       "project_memory_delete",
+      "knowledge_list",
+      "knowledge_read",
+      "knowledge_create",
+      "knowledge_update",
+      "knowledge_delete",
+      "knowledge_restore",
     ]);
     assert.equal(tools.find((tool) => tool.name === "project_memory_delete").annotations.destructiveHint, true);
+    assert.equal(tools.find((tool) => tool.name === "knowledge_delete").annotations.destructiveHint, true);
   } finally {
     await client.close();
     await server.close();
@@ -467,4 +474,48 @@ test("project memory tools reject invalid metadata, oversize entries and unsafe 
   const unsafeSlug = await callTool(options, "project_memory_read", { repoPath: "repo", slug: "../README" });
   assert.equal(unsafeSlug.isError, true);
   assert.equal(parseResult(unsafeSlug).error.code, "INVALID_ARGUMENT");
+});
+
+test("Knowledge MCP tools map to supported nb-studio commands and preserve CLI argument boundaries", async () => {
+  const invocations = [];
+  const options = {
+    platform: "linux",
+    env: {},
+    execFileImpl: (file, args, execOptions, callback) => {
+      invocations.push({ file, args, execOptions });
+      callback(null, Buffer.from('{"ok":true}', "utf8"), Buffer.alloc(0));
+    },
+  };
+  const calls = [
+    ["knowledge_list", { projectId: "project-1" }, ["kb", "list", "--project", "project-1", "--json"]],
+    ["knowledge_read", { docId: "doc-1", projectId: "project-1", version: 3 }, ["kb", "read", "doc-1", "--project", "project-1", "--version", "3", "--json"]],
+    ["knowledge_create", { scope: "project", projectId: "project-1", kind: "article", title: "A title", slug: "a-title", summary: "Short summary", content: "line one\nline two" }, ["kb", "doc", "create", "--scope", "project", "--kind", "article", "--title", "A title", "--owner", "project-1", "--slug", "a-title", "--summary", "Short summary", "--content", "line one\nline two", "--json"]],
+    ["knowledge_update", { docId: "doc-1", expectedVersion: 3, title: "Changed title", content: "new body", note: "Updated by E2E" }, ["kb", "doc", "update", "doc-1", "--expected-version", "3", "--title", "Changed title", "--content", "new body", "--note", "Updated by E2E", "--json"]],
+    ["knowledge_delete", { docId: "doc-1" }, ["kb", "doc", "archive", "doc-1", "--yes", "--json"]],
+    ["knowledge_restore", { docId: "doc-1" }, ["kb", "doc", "restore", "doc-1", "--json"]],
+  ];
+  for (const [name, args, expected] of calls) {
+    const result = await callTool(options, name, args);
+    assert.equal(parseResult(result).exitCode, 0);
+    assert.deepEqual(invocations.at(-1).args, expected);
+    assert.equal(invocations.at(-1).execOptions.encoding, "buffer");
+  }
+});
+
+test("Knowledge MCP tools reject missing versions, unsafe values and oversized content", async () => {
+  const options = { platform: "linux", env: {}, execFileImpl: () => { throw new Error("must not execute invalid input"); } };
+  const missingVersion = await callTool(options, "knowledge_update", { docId: "doc-1", content: "new" });
+  assert.equal(missingVersion.isError, true);
+  assert.equal(parseResult(missingVersion).error.code, "INVALID_ARGUMENT");
+
+  const folderWithContent = await callTool(options, "knowledge_create", {
+    scope: "project", projectId: "project-1", kind: "folder", title: "Folder", content: "not allowed",
+  });
+  assert.equal(folderWithContent.isError, true);
+
+  const oversized = await callTool(options, "knowledge_update", {
+    docId: "doc-1", expectedVersion: 1, content: "x".repeat(17 * 1024),
+  });
+  assert.equal(oversized.isError, true);
+  assert.match(parseResult(oversized).error.message, /at most 16384 bytes/);
 });
