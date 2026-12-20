@@ -496,12 +496,12 @@ function knowledgeToolDefinitions() {
   ];
 }
 
-function createServer({ execFileImpl = execFile, platform = process.platform, env = process.env, cwd = process.cwd() } = {}) {
+function createServer({ execFileImpl = execFile, sleepImpl = (delay) => new Promise((resolve) => setTimeout(resolve, delay)), wslRetryDelayMs = 750, platform = process.platform, env = process.env, cwd = process.cwd() } = {}) {
   const server = new Server({ name: "nocobase-studio-mcp", version: "1.3.0" }, { capabilities: { tools: {} } });
   const executable = resolveExecutable(platform, env);
   let wslQueue = Promise.resolve();
   const runCli = (args, timeout) => {
-    const invoke = () => new Promise((resolve) => {
+    const invokeOnce = () => new Promise((resolve) => {
       try {
         execFileImpl(
           executable.file,
@@ -520,13 +520,25 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
               if (!result.stderr) result.stderr = `Command timed out after ${timeout} ms${error.signal ? ` (${error.signal})` : ""}`;
             }
             if (error && !result.stderr) result.stderr = error.message;
-            resolve(textResult(result));
+            resolve(result);
           },
         );
       } catch (error) {
-        resolve(textResult({ stdout: "", stderr: error instanceof Error ? error.message : String(error), exitCode: 1, signal: null }));
+        resolve({ stdout: "", stderr: error instanceof Error ? error.message : String(error), exitCode: 1, signal: null });
       }
     });
+    const invoke = async () => {
+      let result = await invokeOnce();
+      const diagnostic = [result.stdout, result.stderr].join("\n");
+      const startupFailure = result.exitCode !== 0 && !result.timedOut &&
+        /Wsl\/Service\/(?:0x8007274c|0x80000727|CreateInstance(?:\/[A-Za-z0-9_]+)*|CreateVm)/i.test(diagnostic);
+      if (platform === "win32" && startupFailure) {
+        await sleepImpl(wslRetryDelayMs);
+        result = await invokeOnce();
+        result.retries = 1;
+      }
+      return textResult(result);
+    };
     if (platform !== "win32") return invoke();
     const result = wslQueue.then(invoke, invoke);
     wslQueue = result.then(() => undefined, () => undefined);

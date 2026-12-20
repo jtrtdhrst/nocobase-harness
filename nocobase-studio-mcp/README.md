@@ -19,7 +19,7 @@ Local stdio MCP server that exposes the NocoBase Studio CLI (`nb-studio`) runnin
 | `knowledge_delete` | `{ docId }` | Archived document (soft delete) |
 | `knowledge_restore` | `{ docId }` | Restored archived document |
 
-The server does not parse nb-studio's JSON output. It captures process output as bytes, decodes UTF-8 and WSL UTF-16 diagnostics, and normalizes non-shell-sized process error codes to `1`. It does not retry commands, so it cannot duplicate a mutation after an uncertain transport failure.
+The server does not parse nb-studio's JSON output. It captures process output as bytes, decodes UTF-8 and WSL UTF-16 diagnostics, and normalizes non-shell-sized process error codes to `1`. On Windows, it retries once after a short delay only for known WSL service startup failures (`Wsl/Service/0x8007274c`, `0x80000727`, and startup-instance errors), which occur before `nb-studio` can run. It never retries CLI errors, timeouts, or uncertain command outcomes, so it does not repeat a mutation that may have reached Studio.
 
 ## Project memory tools
 
@@ -90,7 +90,7 @@ For isolated MCP memory CRUD verification on a machine without the `nb-studio` e
 - `whoami --json` -> authenticated profile, `Super Admin`.
 - `access me --json` -> roles `contributor`, `owner`, superuser.
 - `memory list --json` -> NocoBase CRM repository connected, 0 memories on its default branch at check time.
-- `npm test` -> all 17 MCP tests passed, including memory CRUD, Knowledge command mapping, branch protection, stale-write rejection, concurrent edits and memory limits.
+- The MCP suite contains 19 tests covering memory CRUD, Knowledge command mapping, branch protection, stale-write rejection, concurrent edits, memory limits and bounded WSL startup retry behavior.
 - Full `npm run e2e` -> exit 0 against the signed-in WSL `nb-studio` CLI; it checked version, identity, live Knowledge/project/memory/issue reads, memory CRUD in a temporary task branch, Knowledge article CRUD/archive and concurrent reads.
 - Timeout handling: `timeout: 1` returns structured JSON with `signal: "SIGTERM"`.
 - Two parallel `run` calls both return structured JSON. The MCP queues `wsl.exe` launches because concurrent WSL startups have intermittently failed; native Linux invocations remain concurrent.

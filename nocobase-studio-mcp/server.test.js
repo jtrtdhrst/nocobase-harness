@@ -207,13 +207,16 @@ test("preserves a normal CLI exit code and both output streams", async () => {
 });
 
 
-test("decodes WSL UTF-16 output and normalizes unsigned exit codes", async () => {
+test("decodes WSL UTF-16 output, retries service startup once, and normalizes unsigned exit codes", async () => {
   const diagnostic = "Próba połączenia nie powiodła się. Kod błędu: Wsl/Service/0x8007274c.";
+  let calls = 0;
   const result = await callRun(
     {
       platform: "win32",
+      sleepImpl: async (delay) => assert.equal(delay, 750),
       env: { NB_STUDIO_WSL_PATH: "/home/milos/bin/nb-studio" },
-      execFileImpl: (file, args, options, callback) => {
+      execFileImpl: (_file, _args, options, callback) => {
+        calls += 1;
         assert.equal(options.encoding, "buffer");
         const error = new Error("WSL service unavailable");
         error.code = 0xffff_ffff;
@@ -223,10 +226,70 @@ test("decodes WSL UTF-16 output and normalizes unsigned exit codes", async () =>
     { args: ["issue", "subscribe", "PM-28", "--json"] },
   );
 
+  assert.equal(calls, 2);
   assert.deepEqual(parseResult(result), {
     stdout: diagnostic,
     stderr: "WSL service unavailable",
     exitCode: 1,
+    signal: null,
+    retries: 1,
+  });
+});
+
+test("retries a known WSL startup failure once and returns the successful CLI result", async () => {
+  const diagnostic = "Wsl/Service/0x80000727";
+  let calls = 0;
+  const result = await callRun(
+    {
+      platform: "win32",
+      sleepImpl: async () => undefined,
+      execFileImpl: (_file, _args, _options, callback) => {
+        calls += 1;
+        if (calls === 1) {
+          const error = new Error("WSL service unavailable");
+          error.code = 0xffff_ffff;
+          callback(error, Buffer.from(diagnostic, "utf16le"), Buffer.alloc(0));
+          return;
+        }
+        callback(null, Buffer.from("ok", "utf8"), Buffer.alloc(0));
+      },
+    },
+    { args: ["whoami", "--json"] },
+  );
+
+  assert.equal(calls, 2);
+  assert.deepEqual(parseResult(result), {
+    stdout: "ok",
+    stderr: "",
+    exitCode: 0,
+    signal: null,
+    retries: 1,
+  });
+});
+
+test("does not retry ordinary CLI failures on Windows", async () => {
+  let calls = 0;
+  const result = await callRun(
+    {
+      platform: "win32",
+      sleepImpl: async () => {
+        throw new Error("unexpected retry");
+      },
+      execFileImpl: (_file, _args, _options, callback) => {
+        calls += 1;
+        const error = new Error("validation failed");
+        error.code = 2;
+        callback(error, "", "validation failed");
+      },
+    },
+    { args: ["issue", "comment", "add", "PM-28", "--content", "/note test"] },
+  );
+
+  assert.equal(calls, 1);
+  assert.deepEqual(parseResult(result), {
+    stdout: "",
+    stderr: "validation failed",
+    exitCode: 2,
     signal: null,
   });
 });
