@@ -5,7 +5,8 @@
   "description": "stdio MCP server exposing a root shell on WSL Ubuntu",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test server.test.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3"
