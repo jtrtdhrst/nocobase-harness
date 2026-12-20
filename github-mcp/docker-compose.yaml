@@ -4,7 +4,7 @@
 # Domain/proxy labels are managed by Coolify from the application's domain configuration.
 services:
   github-mcp:
-    image: ghcr.io/github/github-mcp-server:latest
+    image: ghcr.io/github/github-mcp-server:v2.4.1
     command: ["http", "--port", "8082", "--listen-host", "0.0.0.0"]
     environment:
       GITHUB_TOOLSETS: all
