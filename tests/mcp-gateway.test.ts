@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { createServer as createHttpServer, type AddressInfo, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
+import { createServer as createNodeServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -68,7 +69,7 @@ async function startMockUpstream(): Promise<{ url: string; server: HttpServer; c
     },
   ];
 
-  const http = createHttpServer(async (request, response) => {
+  const http = createNodeServer(async (request, response) => {
     const header = request.headers["mcp-session-id"];
     const sessionId = Array.isArray(header) ? header[0] : header;
     const existing = sessionId ? sessions.get(sessionId) : undefined;
@@ -87,10 +88,15 @@ async function startMockUpstream(): Promise<{ url: string; server: HttpServer; c
         content: [{ type: "text", text: JSON.stringify(call.params.arguments ?? {}) }],
       };
     });
-    const transport = new StreamableHTTPServerTransport({
+    let transport!: StreamableHTTPServerTransport;
+    transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
-      onsessioninitialized: (id) => sessions.set(id, { transport }),
-      onsessionclosed: (id) => sessions.delete(id),
+      onsessioninitialized: (id) => {
+        sessions.set(id, { transport });
+      },
+      onsessionclosed: (id) => {
+        sessions.delete(id);
+      },
     });
     await protocolServer.connect(transport);
     await transport.handleRequest(request, response, await readJsonBody(request));
