@@ -39,6 +39,19 @@ test("scenario marks an unknown name as failed", async () => {
   assert.match(result.steps[0].detail ?? "", /Unknown scenario/);
 });
 
+test("NocoBase v3 users scenario uses the current route and skips user rows", async () => {
+  let requestedUrl = "";
+  const client = new NocoBaseClient(config, (async (input) => {
+    requestedUrl = String(input);
+    return new Response(JSON.stringify({ data: [], meta: { page: 999999, pageSize: 1, total: 0 } }), { status: 200 });
+  }) as typeof globalThis.fetch);
+  const result = await runScenario("users", { config, client });
+
+  assert.equal(result.ok, true);
+  assert.equal(requestedUrl, "http://127.0.0.1:13000/main/api/users?page=999999&pageSize=1");
+  assert.equal((await runScenario("collections", { config, client })).ok, false);
+});
+
 test("full E2E validation fails when any scenario or step fails", () => {
   assert.deepEqual(
     failedScenarioNames([

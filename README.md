@@ -25,7 +25,7 @@ MCP server and end-to-end harness for the NocoBase v3 application. The repositor
 | `run_e2e_scenario` | Run one scenario and return every step with its status |
 | `run_all_e2e_scenarios` | Run the full scenario set |
 
-Scenarios: `health`, `api-document`, `collections`, `users`.
+Scenarios: `health`, `api-document`, `users`. The user check targets the NocoBase v3 `/api/users` route on an out-of-range page so it checks access without returning user rows. NocoBase v3 does not provide a generic `/api/collections:list` route; collection APIs must be explicitly exposed by the app.
 
 Authentication on the MCP endpoint is optional. Set `HARNESS_TOKEN` to require `Authorization: Bearer <token>`. NocoBase authentication uses `X-API-Key` when `NOCOBASE_API_KEY` is set, otherwise an optional `auth:signIn` with `NOCOBASE_USERNAME` / `NOCOBASE_PASSWORD`.
 

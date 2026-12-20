@@ -50,8 +50,11 @@ export const scenarios: Scenario[] = [
     run: async ({ client }) => [step("GET /api/healthz", await client.health())],
   },
   endpoint("api-document", "Swagger API document is available", "swagger"),
-  endpoint("collections", "Collection list is readable", "collections:list?pageSize=1"),
-  endpoint("users", "User list is readable", "users:list?pageSize=1"),
+  endpoint(
+    "users",
+    "The NocoBase v3 user-management route is readable without returning user rows",
+    "users?page=999999&pageSize=1",
+  ),
 ];
 
 export function listScenarios(): Array<{ name: string; description: string }> {
