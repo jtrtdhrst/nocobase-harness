@@ -192,14 +192,14 @@ async function main() {
       const payload = decodeToolResult(await client.callTool({ name: "run", arguments: { args } }), command);
       if (args[0] === "project" && args[1] === "list") {
         const projects = JSON.parse(payload.stdout).result?.data || [];
-        crmProjectId = projects.find((project) => project.name === "NocoBase CRM")?.id;
+        crmProjectId = projects.find((project) => project.name === "Legal AI First")?.id;
       }
       console.log(`PASS ${command}`);
     }
     if (process.env.NB_STUDIO_E2E_MEMORY_ONLY === "1") console.log("SKIP live nb-studio CLI checks (memory-only mode)");
     await exerciseMemoryCrud(client, workspaceRoot);
     if (commands.length) {
-      if (!crmProjectId) throw new Error("NocoBase CRM project was not found by project list");
+      if (!crmProjectId) throw new Error("Legal AI First project was not found by project list");
       await exerciseKnowledgeCrud(client, crmProjectId);
     }
     const parallelCommands = process.env.NB_STUDIO_E2E_MEMORY_ONLY === "1" ? [] : [

@@ -21,7 +21,7 @@ jobs:
       - run: npm run build
       - run: npm run e2e:http
       - name: Build Coolify harness image
-        run: docker build --tag nocobase-harness:ci .
+        run: docker build --tag legal-ai-first-harness:ci .
       - name: Validate GitHub MCP Compose configuration
         working-directory: github-mcp
         env:

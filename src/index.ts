@@ -10,7 +10,7 @@ if (config.transport === "stdio") {
 } else {
   const server = createHttpServer(config);
   server.listen(config.port, "0.0.0.0", () => {
-    console.log(`nocobase-harness MCP listening on http://0.0.0.0:${config.port}${config.mcpPath}`);
+    console.log(`Legal AI First harness MCP listening on http://0.0.0.0:${config.port}${config.mcpPath}`);
   });
   const shutdown = () => server.close(() => process.exit(0));
   process.on("SIGINT", shutdown);

@@ -66,7 +66,7 @@ async function main(): Promise<void> {
       ? { headers: { Authorization: `Bearer ${config.token}` } }
       : undefined,
   });
-  const client = new Client({ name: "nocobase-harness-e2e", version: "0.1.0" });
+  const client = new Client({ name: "legal-ai-first-harness-e2e", version: "0.1.0" });
 
   try {
     await client.connect(transport);
@@ -125,7 +125,7 @@ async function main(): Promise<void> {
     let writeMethodCount = 0;
     if (localStub) {
       for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
-        const body = { probe: "nocobase-harness-e2e", method };
+        const body = { probe: "legal-ai-first-harness-e2e", method };
         const result = asRecord(
           await client.callTool({
             name: "nocobase_request",

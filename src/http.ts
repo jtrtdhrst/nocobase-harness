@@ -32,7 +32,7 @@ export function createHttpServer(config: HarnessConfig): Server {
     const path = new URL(request.url ?? "/", "http://localhost").pathname;
 
     if (path === "/healthz") {
-      sendJson(response, 200, { ok: true, service: "nocobase-harness", transport: "http" });
+      sendJson(response, 200, { ok: true, service: "legal-ai-first-harness", transport: "http" });
       return;
     }
     if (path !== config.mcpPath) {

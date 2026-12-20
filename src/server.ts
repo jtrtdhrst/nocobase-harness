@@ -12,7 +12,7 @@ export function createMcpServer(
   config: HarnessConfig,
   client: NocoBaseClient = new NocoBaseClient(config),
 ): McpServer {
-  const server = new McpServer({ name: "nocobase-harness", version: "0.1.0" });
+  const server = new McpServer({ name: "legal-ai-first-harness", version: "0.1.0" });
 
   server.registerTool(
     "nocobase_health",
