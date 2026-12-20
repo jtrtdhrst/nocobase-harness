@@ -1,11 +1,14 @@
+
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import type { McpServer } from "@modelcontextprotocol/server/mcp.js";
 import type { HarnessConfig } from "./config.js";
 import type { McpGateway } from "./mcp-gateway.js";
 import { createMcpServer } from "./server.js";
 
 interface Session {
+  server: McpServer;
   transport: StreamableHTTPServerTransport;
   profile?: string;
   path: string;
@@ -47,21 +50,26 @@ export function createHttpServer(config: HarnessConfig, gateway?: McpGateway): S
       sendJson(response, 401, { error: "Missing or invalid bearer token" });
       return;
     }
-    if (!isGateway && config.token && request.headers.authorization !== `Bearer ${config.token}`) {
+    if (!isGateway && config.token && request.headers.authorization !== "Bearer " + config.token) {
       sendJson(response, 401, { error: "Missing or invalid bearer token" });
       return;
     }
 
     try {
+      const body = await readBody(request);
       const header = request.headers["mcp-session-id"];
       const sessionId = Array.isArray(header) ? header[0] : header;
       const session = sessionId ? sessions.get(sessionId) : undefined;
+      if (sessionId && !session) {
+        sendJson(response, 404, { error: "Unknown MCP session" });
+        return;
+      }
       if (session) {
         if (session.profile !== profile || session.path !== path) {
           sendJson(response, 403, { error: "MCP session is bound to another gateway profile" });
           return;
         }
-        await session.transport.handleRequest(request, response, await readBody(request));
+        await session.transport.handleRequest(request, response, body);
         return;
       }
       if (request.method === "DELETE") {
@@ -69,21 +77,27 @@ export function createHttpServer(config: HarnessConfig, gateway?: McpGateway): S
         return;
       }
 
+      const server = isGateway ? gateway!.createServer(profile!) : createMcpServer(config);
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
         onsessioninitialized: (id) => {
-          sessions.set(id, { transport, profile, path });
+          sessions.set(id, { server, transport, profile, path });
         },
         onsessionclosed: (id) => {
           sessions.delete(id);
         },
       });
-      const server = isGateway ? gateway!.createServer(profile!) : createMcpServer(config);
       await server.connect(transport);
-      await transport.handleRequest(request, response, await readBody(request));
+      await transport.handleRequest(request, response, body);
     } catch (error) {
       if (!response.headersSent) {
-        sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) });
+        const status = error instanceof SyntaxError ? 400 : 500;
+        const message = status === 400
+          ? "Invalid JSON request body"
+          : error instanceof Error
+            ? error.message
+            : String(error);
+        sendJson(response, status, { error: message });
       } else if (!response.writableEnded) {
         response.end();
       }

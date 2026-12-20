@@ -66,6 +66,50 @@ test("decodes WSL UTF-16 diagnostics and normalizes unsigned exit codes", async 
   });
 });
 
+test("preserves shell exit codes, partial output and timeout signals", async () => {
+  const result = await callRun(
+    {
+      execFileImpl: (_file, _args, _options, callback) => {
+        const error = new Error("command timed out");
+        error.code = 7;
+        error.signal = "SIGTERM";
+        callback(error, Buffer.from("partial stdout", "utf8"), Buffer.from("partial stderr", "utf8"));
+      },
+    },
+    { command: "sleep 10", timeout: 100 },
+  );
+
+  assert.deepEqual(parseResult(result), {
+    stdout: "partial stdout",
+    stderr: "partial stderr",
+    exitCode: 7,
+    signal: "SIGTERM",
+  });
+});
+
+test("returns a clear timeout status when a WSL command is killed at its deadline", async () => {
+  const result = await callRun(
+    {
+      execFileImpl: (_file, _args, _options, callback) => {
+        const error = new Error("Command timed out");
+        error.code = "ETIMEDOUT";
+        error.killed = true;
+        error.signal = "SIGTERM";
+        callback(error, Buffer.from("partial stdout", "utf8"), Buffer.alloc(0));
+      },
+    },
+    { command: "sleep 10", timeout: 10_000 },
+  );
+
+  assert.deepEqual(parseResult(result), {
+    stdout: "partial stdout",
+    stderr: "Command timed out after 10000 ms (SIGTERM)",
+    exitCode: 124,
+    signal: "SIGTERM",
+    timedOut: true,
+  });
+});
+
 test("rejects invalid command arguments before invoking WSL", async () => {
   let calls = 0;
   const result = await callRun({ execFileImpl: () => { calls += 1; } }, { command: "  ", timeout: 0 });
