@@ -26,6 +26,11 @@ function asArray(result: unknown): unknown[] {
   return parsed;
 }
 
+function assertScenarioPasses(text: string, label: string): void {
+  const failures = failedScenarioNames([JSON.parse(text)]);
+  if (failures.length > 0) throw new Error(`${label} did not pass: ${failures.join(", ")}`);
+}
+
 async function main(): Promise<void> {
   const liveUrl = process.env.HARNESS_URL;
   const externalBase = process.env.NOCOBASE_URL;
@@ -72,18 +77,14 @@ async function main(): Promise<void> {
     const scenarioText = textOf(
       await client.callTool({ name: "run_e2e_scenario", arguments: { name: "health" } }),
     );
-    if (!/"ok":\s*true/.test(scenarioText)) {
-      throw new Error(`Health scenario did not pass: ${scenarioText}`);
-    }
+    assertScenarioPasses(scenarioText, "Health scenario");
 
     const selected = process.env.E2E_SCENARIO;
     if (selected) {
       const selectedText = textOf(
         await client.callTool({ name: "run_e2e_scenario", arguments: { name: selected } }),
       );
-      if (!/"ok":\s*true/.test(selectedText)) {
-        throw new Error(`Scenario ${selected} did not pass: ${selectedText}`);
-      }
+      assertScenarioPasses(selectedText, `Scenario ${selected}`);
     } else {
       const allText = textOf(await client.callTool({ name: "run_all_e2e_scenarios", arguments: {} }));
       const failures = failedScenarioNames(JSON.parse(allText));
