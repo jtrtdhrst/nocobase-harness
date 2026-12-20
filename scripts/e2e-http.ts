@@ -26,6 +26,20 @@ function asArray(result: unknown): unknown[] {
   return parsed;
 }
 
+function asRecord(result: unknown, label: string): Record<string, unknown> {
+  const parsed = JSON.parse(textOf(result));
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`${label} did not return an object`);
+  }
+  return parsed as Record<string, unknown>;
+}
+
+function assertRequestPassed(value: Record<string, unknown>, label: string): void {
+  if (value.ok !== true || value.status !== 200) {
+    throw new Error(`${label} failed: ${JSON.stringify(value)}`);
+  }
+}
+
 function assertScenarioPasses(text: string, label: string): void {
   const failures = failedScenarioNames([JSON.parse(text)]);
   if (failures.length > 0) throw new Error(`${label} did not pass: ${failures.join(", ")}`);
@@ -57,7 +71,6 @@ async function main(): Promise<void> {
   try {
     await client.connect(transport);
     const { tools } = await client.listTools();
-    const names = tools.map((tool) => tool.name);
     const expected = [
       "nocobase_health",
       "nocobase_request",
@@ -65,27 +78,42 @@ async function main(): Promise<void> {
       "run_e2e_scenario",
       "run_all_e2e_scenarios",
     ];
-    for (const name of expected) {
-      if (!names.includes(name)) throw new Error(`Missing MCP tool: ${name}`);
+    const names = tools.map((tool) => tool.name).sort();
+    if (JSON.stringify(names) !== JSON.stringify([...expected].sort())) {
+      throw new Error(`Unexpected MCP tool set: ${names.join(", ")}`);
     }
 
     const listed = asArray(await client.callTool({ name: "list_e2e_scenarios", arguments: {} }));
-    if (!listed.some((entry) => (entry as { name?: string }).name === "health")) {
-      throw new Error("list_e2e_scenarios did not report the health scenario");
+    const scenarioNames = listed.map((entry) => (entry as { name?: string }).name);
+    const expectedScenarios = ["health", "api-document", "users"];
+    if (JSON.stringify(scenarioNames) !== JSON.stringify(expectedScenarios)) {
+      throw new Error(`Unexpected E2E scenario set: ${scenarioNames.join(", ")}`);
     }
 
-    const scenarioText = textOf(
-      await client.callTool({ name: "run_e2e_scenario", arguments: { name: "health" } }),
+    const health = asRecord(await client.callTool({ name: "nocobase_health", arguments: {} }), "nocobase_health");
+    assertRequestPassed(health, "nocobase_health");
+
+    const apiRequest = asRecord(
+      await client.callTool({ name: "nocobase_request", arguments: { path: "healthz" } }),
+      "nocobase_request GET",
     );
-    assertScenarioPasses(scenarioText, "Health scenario");
+    assertRequestPassed(apiRequest, "nocobase_request GET");
 
     const selected = process.env.E2E_SCENARIO;
     if (selected) {
-      const selectedText = textOf(
-        await client.callTool({ name: "run_e2e_scenario", arguments: { name: selected } }),
-      );
-      assertScenarioPasses(selectedText, `Scenario ${selected}`);
+      for (const name of new Set(["health", selected])) {
+        const scenarioText = textOf(
+          await client.callTool({ name: "run_e2e_scenario", arguments: { name } }),
+        );
+        assertScenarioPasses(scenarioText, `Scenario ${name}`);
+      }
     } else {
+      for (const name of expectedScenarios) {
+        const scenarioText = textOf(
+          await client.callTool({ name: "run_e2e_scenario", arguments: { name } }),
+        );
+        assertScenarioPasses(scenarioText, `Scenario ${name}`);
+      }
       const allText = textOf(await client.callTool({ name: "run_all_e2e_scenarios", arguments: {} }));
       const failures = failedScenarioNames(JSON.parse(allText));
       if (failures.length > 0) {
@@ -93,8 +121,39 @@ async function main(): Promise<void> {
       }
     }
 
+    const localStub = !liveUrl && !externalBase;
+    let writeMethodCount = 0;
+    if (localStub) {
+      for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {
+        const body = { probe: "nocobase-harness-e2e", method };
+        const result = asRecord(
+          await client.callTool({
+            name: "nocobase_request",
+            arguments: { method, path: "e2e-echo?source=mcp", body },
+          }),
+          `nocobase_request ${method}`,
+        );
+        assertRequestPassed(result, `nocobase_request ${method}`);
+        const data = result.data as { method?: string; query?: Record<string, string>; body?: unknown } | undefined;
+        if (data?.method !== method || data.query?.source !== "mcp" || JSON.stringify(data.body) !== JSON.stringify(body)) {
+          throw new Error(`nocobase_request ${method} did not preserve the request: ${JSON.stringify(result)}`);
+        }
+        writeMethodCount += 1;
+      }
+
+      const missing = asRecord(
+        await client.callTool({ name: "nocobase_request", arguments: { path: "missing-e2e-route" } }),
+        "nocobase_request 404",
+      );
+      if (missing.ok !== false || missing.status !== 404) {
+        throw new Error(`nocobase_request did not preserve the 404 response: ${JSON.stringify(missing)}`);
+      }
+    }
+
     const mode = liveUrl ? "(live)" : externalBase ? "(local harness, real NocoBase)" : "(local stub)";
-    console.log(`E2E PASS ${mode} — ${expected.length} tools, ${listed.length} scenarios`);
+    console.log(
+      `E2E PASS ${mode} — ${expected.length} tools, ${listed.length} scenarios, ${writeMethodCount} isolated write-method probes`,
+    );
   } finally {
     await client.close();
     await new Promise<void>((resolve) => harness.close(() => resolve()));

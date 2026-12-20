@@ -21,8 +21,11 @@ function resolveExecutable(platform, env) {
 }
 
 function validateCallArgs(input) {
-  if (!input || typeof input !== "object" || !Array.isArray(input.args)) {
+  if (!input || typeof input !== "object" || Array.isArray(input) || !Array.isArray(input.args)) {
     return { error: "args must be an array of strings" };
+  }
+  if (Object.keys(input).some((key) => key !== "args" && key !== "timeout")) {
+    return { error: "only args and timeout arguments are supported" };
   }
   if (input.args.length > MAX_ARGS) return { error: `args may contain at most ${MAX_ARGS} values` };
   if (input.args.some((arg) => typeof arg !== "string" || arg.includes("\0") || arg.length > MAX_ARG_LENGTH)) {
@@ -72,7 +75,12 @@ function decodeProcessOutput(value) {
   return bytes.toString("utf8");
 }
 
+function isTimedOut(error) {
+  return error?.code === "ETIMEDOUT" || (error?.killed === true && Boolean(error?.signal));
+}
+
 function normalizeExitCode(error) {
+  if (isTimedOut(error)) return 124;
   const code = error?.code;
   return Number.isInteger(code) && code >= 0 && code <= 255 ? code : 1;
 }
@@ -84,6 +92,7 @@ function textResult(value) {
 function createServer({ execFileImpl = execFile, platform = process.platform, env = process.env } = {}) {
   const server = new Server({ name: "nocobase-studio-mcp", version: "1.1.0" }, { capabilities: { tools: {} } });
   const executable = resolveExecutable(platform, env);
+  let wslQueue = Promise.resolve();
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
@@ -116,19 +125,26 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
     const parsed = validateCallArgs(request.params.arguments);
     if (parsed.error) return textResult({ stdout: "", stderr: parsed.error, exitCode: 2, signal: null });
 
-    return await new Promise((resolve) => {
+    const invoke = () => new Promise((resolve) => {
       try {
         execFileImpl(
           executable.file,
           [...executable.prefixArgs, ...parsed.args],
           { timeout: parsed.timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true, encoding: "buffer" },
           (error, stdout, stderr) => {
+            const timedOut = Boolean(error && isTimedOut(error));
             const result = {
               stdout: decodeProcessOutput(stdout),
               stderr: decodeProcessOutput(stderr),
               exitCode: error ? normalizeExitCode(error) : 0,
               signal: error?.signal || null,
             };
+            if (timedOut) {
+              result.timedOut = true;
+              if (!result.stderr) {
+                result.stderr = `Command timed out after ${parsed.timeout} ms${error.signal ? ` (${error.signal})` : ""}`;
+              }
+            }
             if (error && !result.stderr) result.stderr = error.message;
             resolve(textResult(result));
           },
@@ -144,6 +160,14 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
         );
       }
     });
+
+    if (platform !== "win32") return invoke();
+
+    // WSL startup is unreliable when several wsl.exe processes enter at once.
+    // Keep requests concurrent at the MCP boundary, but run their CLI processes one at a time.
+    const result = wslQueue.then(invoke, invoke);
+    wslQueue = result.then(() => undefined, () => undefined);
+    return result;
   });
 
   return server;
@@ -162,4 +186,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createServer, decodeProcessOutput, normalizeExitCode, resolveExecutable, validateCallArgs };
+module.exports = { createServer, decodeProcessOutput, isTimedOut, normalizeExitCode, resolveExecutable, validateCallArgs };

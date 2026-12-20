@@ -25,6 +25,20 @@ function parseResult(result) {
   return JSON.parse(entry.text);
 }
 
+async function callMany(options, calls) {
+  const server = createServer(options);
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "studio-mcp-concurrency-test", version: "1.0.0" });
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  try {
+    return await Promise.all(calls.map((args) => client.callTool({ name: "run", arguments: { args } })));
+  } finally {
+    await client.close();
+    await server.close();
+  }
+}
+
 test("runs the nb-studio executable directly on Linux", async () => {
   let invocation;
   const result = await callRun(
@@ -64,6 +78,59 @@ test("uses the configured WSL user and binary on Windows", async () => {
   assert.deepEqual(invocation.args, ["-u", "milos", "--", "/home/milos/bin/nb-studio", "project", "list", "--json"]);
 });
 
+test("serializes concurrent WSL CLI launches and keeps each response paired", async () => {
+  let active = 0;
+  let maxActive = 0;
+  const results = await callMany(
+    {
+      platform: "win32",
+      env: { NB_STUDIO_WSL_PATH: "/home/milos/bin/nb-studio" },
+      execFileImpl: (_file, args, _options, callback) => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        setTimeout(() => {
+          active -= 1;
+          callback(null, Buffer.from(`result:${args.at(-1)}`, "utf8"), Buffer.alloc(0));
+        }, 5);
+      },
+    },
+    [["issue", "search", "first"], ["issue", "search", "second"], ["issue", "search", "third"]],
+  );
+
+  assert.equal(maxActive, 1);
+  assert.deepEqual(results.map((result) => parseResult(result).stdout), [
+    "result:first",
+    "result:second",
+    "result:third",
+  ]);
+});
+
+test("keeps independent Linux CLI launches concurrent", async () => {
+  let active = 0;
+  let maxActive = 0;
+  const results = await callMany(
+    {
+      platform: "linux",
+      execFileImpl: (_file, args, _options, callback) => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        setTimeout(() => {
+          active -= 1;
+          callback(null, Buffer.from(`result:${args.at(-1)}`, "utf8"), Buffer.alloc(0));
+        }, 5);
+      },
+    },
+    [["first"], ["second"], ["third"]],
+  );
+
+  assert.equal(maxActive, 3);
+  assert.deepEqual(results.map((result) => parseResult(result).stdout), [
+    "result:first",
+    "result:second",
+    "result:third",
+  ]);
+});
+
 test("keeps process failures numeric and includes their message", async () => {
   const result = await callRun(
     {
@@ -79,6 +146,27 @@ test("keeps process failures numeric and includes their message", async () => {
   );
 
   assert.deepEqual(parseResult(result), { stdout: "", stderr: "not found", exitCode: 1, signal: null });
+});
+
+test("preserves a normal CLI exit code and both output streams", async () => {
+  const result = await callRun(
+    {
+      platform: "linux",
+      execFileImpl: (_file, _args, _options, callback) => {
+        const error = new Error("command exited with status 7");
+        error.code = 7;
+        callback(error, Buffer.from("partial stdout", "utf8"), Buffer.from("validation failed", "utf8"));
+      },
+    },
+    { args: ["project", "list", "--json"] },
+  );
+
+  assert.deepEqual(parseResult(result), {
+    stdout: "partial stdout",
+    stderr: "validation failed",
+    exitCode: 7,
+    signal: null,
+  });
 });
 
 
@@ -106,8 +194,34 @@ test("decodes WSL UTF-16 output and normalizes unsigned exit codes", async () =>
   });
 });
 
+test("returns a clear timeout status when nb-studio hangs", async () => {
+  const result = await callRun(
+    {
+      platform: "linux",
+      execFileImpl: (_file, _args, _options, callback) => {
+        const error = new Error("Command timed out");
+        error.code = "ETIMEDOUT";
+        error.killed = true;
+        error.signal = "SIGTERM";
+        callback(error, Buffer.from("partial stdout", "utf8"), Buffer.alloc(0));
+      },
+    },
+    { args: ["auth", "list"], timeout: 10_000 },
+  );
+
+  assert.deepEqual(parseResult(result), {
+    stdout: "partial stdout",
+    stderr: "Command timed out after 10000 ms (SIGTERM)",
+    exitCode: 124,
+    signal: "SIGTERM",
+    timedOut: true,
+  });
+});
+
 test("rejects malformed or out-of-range arguments without running the CLI", () => {
   assert.match(validateCallArgs({ args: ["whoami", 3] }).error, /every arg must be a string/);
+  assert.match(validateCallArgs({ args: ["whoami"], unexpected: true }).error, /only args and timeout/);
+  assert.match(validateCallArgs(["whoami"]).error, /args must be an array/);
   assert.match(validateCallArgs({ args: ["whoami"], timeout: 0 }).error, /timeout must be an integer/);
   assert.match(validateCallArgs({ args: ["whoami"], timeout: 300_001 }).error, /timeout must be an integer/);
   assert.equal(resolveExecutable("linux", {}).file, "/home/milos/.local/bin/nb-studio");

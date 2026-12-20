@@ -19,6 +19,7 @@ export function createMcpServer(
     {
       description: "Check the NocoBase application healthz endpoint and its reported base path.",
       inputSchema: {},
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     },
     async () => asText(await client.health()),
   );
@@ -32,6 +33,12 @@ export function createMcpServer(
         path: z.string().min(1).describe("For example: collections:list?pageSize=10"),
         body: z.record(z.string(), z.unknown()).optional(),
       },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
     },
     async ({ method, path, body }) =>
       asText(await client.request({ method: method as NocoBaseMethod, path, body })),
@@ -42,6 +49,7 @@ export function createMcpServer(
     {
       description: "List the E2E scenarios available in this harness.",
       inputSchema: {},
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     async () => asText(listScenarios()),
   );
@@ -51,6 +59,7 @@ export function createMcpServer(
     {
       description: "Run one E2E scenario against NocoBase and return every step result.",
       inputSchema: { name: z.string().min(1).describe("Use list_e2e_scenarios to discover names.") },
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     },
     async ({ name }) => asText(await runScenario(name, { client, config })),
   );
@@ -60,6 +69,7 @@ export function createMcpServer(
     {
       description: "Run all registered E2E scenarios against NocoBase.",
       inputSchema: {},
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     },
     async () => asText(await runAllScenarios({ client, config })),
   );

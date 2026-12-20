@@ -45,10 +45,16 @@ export function createHttpServer(config: HarnessConfig): Server {
     }
 
     try {
+      const body = await readBody(request);
       const header = request.headers["mcp-session-id"];
       const sessionId = Array.isArray(header) ? header[0] : header;
-      if (sessionId && sessions.has(sessionId)) {
-        await sessions.get(sessionId)!.transport.handleRequest(request, response, await readBody(request));
+      if (sessionId) {
+        const session = sessions.get(sessionId);
+        if (!session) {
+          sendJson(response, 404, { error: "Unknown MCP session" });
+          return;
+        }
+        await session.transport.handleRequest(request, response, body);
         return;
       }
       if (request.method === "DELETE") {
@@ -67,10 +73,16 @@ export function createHttpServer(config: HarnessConfig): Server {
       });
       const server = createMcpServer(config);
       await server.connect(transport);
-      await transport.handleRequest(request, response, await readBody(request));
+      await transport.handleRequest(request, response, body);
     } catch (error) {
       if (!response.headersSent) {
-        sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) });
+        const status = error instanceof SyntaxError ? 400 : 500;
+        const message = status === 400
+          ? "Invalid JSON request body"
+          : error instanceof Error
+            ? error.message
+            : String(error);
+        sendJson(response, status, { error: message });
       } else if (!response.writableEnded) {
         response.end();
       }

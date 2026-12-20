@@ -61,6 +61,10 @@ npm run build
 npm run e2e:http      # starts a stub NocoBase + the harness, drives it through a real MCP client
 ```
 
+`npm run e2e:http` exercises all five harness tools through the Streamable HTTP MCP transport. With the local stub it calls each registered scenario and probes `POST`, `PUT`, `PATCH` and `DELETE` against an in-memory echo route; those write-method probes are skipped when the target is a real NocoBase instance. The generic `nocobase_request` tool is marked destructive because its method can mutate NocoBase data.
+
+`npm test` also checks bearer-token enforcement, malformed JSON, stale MCP sessions, cached sign-in and the request timeout while authentication is in flight. The Studio and Ubuntu MCP tests exercise argument rejection, process failures, non-zero exit codes, partial output and timeout status (`timedOut: true`, exit code `124`) without running mutations against a real system.
+
 For the NocoBase Studio CLI bridge, run `npm ci`, `npm test` and `npm run e2e` inside `nocobase-studio-mcp/`. The E2E uses read-only CLI commands through the real stdio MCP transport. CI also builds the root Dockerfile used by Coolify, validates the GitHub MCP Compose file, installs the Coolify MCP package, and runs the Ubuntu MCP bridge tests.
 
 `npm run e2e:browser` runs the Playwright request specs against `NOCOBASE_URL` (default `http://nocobase-v3-beta.localhost`).
