@@ -57,6 +57,24 @@ async function startMockUpstream(): Promise<{ url: string; server: HttpServer; c
       annotations: { readOnlyHint: true },
     },
     {
+      name: "get_issue",
+      description: "Read one issue",
+      inputSchema: { type: "object", properties: { issue: { type: "number" } }, required: ["issue"] },
+      annotations: { readOnlyHint: true },
+    },
+    {
+      name: "list_issues",
+      description: "List repository issues",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      annotations: { readOnlyHint: true },
+    },
+    {
+      name: "fetch_file",
+      description: "Read a file",
+      inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+      annotations: { readOnlyHint: true },
+    },
+    {
       name: "delete_issue",
       description: "Delete an issue",
       inputSchema: {
@@ -117,7 +135,7 @@ function gatewayEnvironment(upstreamUrl: string): NodeJS.ProcessEnv {
     ]),
     MCP_GATEWAY_PROFILES_JSON: JSON.stringify({
       builder: ["github__*"],
-      reviewer: ["github__search_*"],
+      reviewer: ["github__get_*", "github__list_*", "github__search_*", "github__fetch_*"],
     }),
     MCP_GATEWAY_PROFILE_TOKEN_ENVS_JSON: JSON.stringify({
       builder: "MCP_GATEWAY_TOKEN_BUILDER",
@@ -135,7 +153,7 @@ test("gateway config is optional and keeps upstream and client tokens in environ
   assert.equal(config?.path, "/gateway/mcp");
   assert.equal(config?.upstreams[0]?.headers.Authorization, "Bearer upstream-secret");
   assert.equal(config?.profiles.builder?.token, "builder-secret");
-  assert.deepEqual(config?.profiles.reviewer?.allow, ["github__search_*"]);
+  assert.deepEqual(config?.profiles.reviewer?.allow, ["github__get_*", "github__list_*", "github__search_*", "github__fetch_*"]);
   assert.throws(
     () => loadMcpGatewayConfig({ ...gatewayEnvironment("https://mcp.example.test/mcp"), MCP_GATEWAY_TOKEN_REVIEWER: "" }),
     /MCP_GATEWAY_TOKEN_REVIEWER/,
@@ -214,7 +232,7 @@ test("Streamable HTTP gateway authenticates profiles, filters tools, preserves s
     const builderTools = (await builder.listTools()).tools;
     assert.deepEqual(
       builderTools.map((tool) => tool.name).sort(),
-      ["github__delete_issue", "github__search_issues"],
+      ["github__delete_issue", "github__fetch_file", "github__get_issue", "github__list_issues", "github__search_issues"],
     );
     const searchTool = builderTools.find((tool) => tool.name === "github__search_issues");
     assert.deepEqual(searchTool?.inputSchema, {
@@ -226,14 +244,22 @@ test("Streamable HTTP gateway authenticates profiles, filters tools, preserves s
     assert.equal(searchTool?.annotations?.readOnlyHint, true);
 
     const reviewerTools = (await reviewer.listTools()).tools;
-    assert.deepEqual(reviewerTools.map((tool) => tool.name), ["github__search_issues"]);
+    assert.deepEqual(
+      reviewerTools.map((tool) => tool.name).sort(),
+      ["github__fetch_file", "github__get_issue", "github__list_issues", "github__search_issues"],
+    );
 
     const result = await reviewer.callTool({
       name: "github__search_issues",
       arguments: { query: "NocoBase" },
     });
     assert.notEqual(result.isError, true);
-    assert.deepEqual(upstream.calls, ["search_issues"]);
+    const file = await reviewer.callTool({
+      name: "github__fetch_file",
+      arguments: { path: "src/index.ts" },
+    });
+    assert.notEqual(file.isError, true);
+    assert.deepEqual(upstream.calls, ["search_issues", "fetch_file"]);
     await assert.rejects(
       () => reviewer.callTool({ name: "github__delete_issue", arguments: { issue: 1 } }),
       /not available in this MCP gateway profile/,

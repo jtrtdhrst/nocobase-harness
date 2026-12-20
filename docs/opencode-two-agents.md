@@ -8,11 +8,11 @@ Store these values as secrets in the gateway deployment. Replace the host placeh
 
 ```dotenv
 MCP_GATEWAY_UPSTREAMS_JSON='[{"name":"github","url":"https://<github-mcp-host>/mcp","headers":{"CF-Access-Client-Id":"{env:GH_CF_ACCESS_CLIENT_ID}","CF-Access-Client-Secret":"{env:GH_CF_ACCESS_CLIENT_SECRET}"}}]'
-MCP_GATEWAY_PROFILES_JSON='{"builder":["github__*"],"reviewer":["github__get_*","github__list_*","github__search_*"]}'
+MCP_GATEWAY_PROFILES_JSON='{"builder":["github__*"],"reviewer":["github__get_*","github__list_*","github__search_*","github__fetch_*"]}'
 MCP_GATEWAY_PROFILE_TOKEN_ENVS_JSON='{"builder":"MCP_GATEWAY_TOKEN_BUILDER","reviewer":"MCP_GATEWAY_TOKEN_REVIEWER"}'
 ```
 
-The builder profile can use the upstream's full tool set. The reviewer profile matches read-oriented get, list, and search tools; inspect the upstream tool list and narrow this allow list to the exact read-only names you want. The GitHub token held by the gateway must still be restricted to the two project repositories.
+The builder profile can use the upstream's full tool set. The reviewer profile can inspect get, list, search, and fetch results, including file content, PR patches, and Actions logs when the upstream exposes those tools. These are name-pattern filters, not a safety classifier: inspect the upstream catalog and narrow the reviewer allow list to exact read-only tool names before activation. Keep the GitHub token held by the gateway restricted to the two project repositories.
 
 ## Builder OpenCode config
 
