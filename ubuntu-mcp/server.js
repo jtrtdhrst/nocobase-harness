@@ -1,57 +1,168 @@
 const { Server } = require("@modelcontextprotocol/sdk/server/index.js");
 const { StdioServerTransport } = require("@modelcontextprotocol/sdk/server/stdio.js");
 const { CallToolRequestSchema, ListToolsRequestSchema } = require("@modelcontextprotocol/sdk/types.js");
-const { execFile } = require("child_process");
+const { execFile } = require("node:child_process");
 
-const server = new Server({ name: "ubuntu-root-mcp", version: "1.0.0" }, { capabilities: { tools: {} } });
+const DEFAULT_TIMEOUT_MS = 30_000;
+const MAX_TIMEOUT_MS = 300_000;
+const MAX_COMMAND_LENGTH = 8_192;
+const MAX_BUFFER = 1024 * 1024;
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({
-  tools: [
-    {
-      name: "run_command",
-      title: "Run shell command as root",
-      description: "Execute a shell command as root on Ubuntu (via WSL) and return stdout, stderr, exit code.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          command: { type: "string", description: "Shell command to execute" },
-          timeout: { type: "number", description: "Timeout in ms (default 30000)" }
-        },
-        required: ["command"]
-      },
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: false,
-        openWorldHint: true
-      },
-      _meta: {
-        securitySchemes: [{ type: "oauth2", scopes: [] }]
-      }
-    }
-  ]
-}));
+function resolveExecutable(env = process.env) {
+  return {
+    file: env.UBUNTU_WSL_EXE || "wsl.exe",
+    prefixArgs: ["-u", env.UBUNTU_WSL_USER || "root", "-e", "bash", "-c"],
+  };
+}
 
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
-  if (request.params.name !== "run_command") {
-    throw new Error("Unknown tool");
+function validateCallArgs(input) {
+  if (!input || typeof input !== "object" || typeof input.command !== "string") {
+    return { error: "command must be a non-empty string" };
   }
-  const { command, timeout } = request.params.arguments || {};
-  return await new Promise((resolve) => {
-    execFile("wsl.exe", ["-u", "root", "-e", "bash", "-c", command], { timeout: timeout || 30000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-      resolve({
-        content: [
-          { type: "text", text: JSON.stringify({ stdout, stderr, exitCode: error ? (error.code || 1) : 0, signal: error ? error.signal : null }, null, 2) }
-        ]
-      });
+  if (Object.keys(input).some((key) => key !== "command" && key !== "timeout")) {
+    return { error: "only command and timeout arguments are supported" };
+  }
+  if (
+    input.command.trim().length === 0 ||
+    input.command.length > MAX_COMMAND_LENGTH ||
+    input.command.includes(String.fromCharCode(0))
+  ) {
+    return { error: "command must be non-empty, at most 8192 characters, and contain no NUL bytes" };
+  }
+
+  const timeout = input.timeout === undefined ? DEFAULT_TIMEOUT_MS : input.timeout;
+  if (!Number.isInteger(timeout) || timeout < 1 || timeout > MAX_TIMEOUT_MS) {
+    return { error: "timeout must be an integer from 1 to 300000 milliseconds" };
+  }
+  return { command: input.command, timeout };
+}
+
+function hasUtf16LePattern(bytes) {
+  if (bytes.length < 4 || bytes.length % 2 !== 0) return false;
+
+  const pairs = bytes.length / 2;
+  let zeroLowBytes = 0;
+  let zeroHighBytes = 0;
+  for (let index = 0; index < bytes.length; index += 2) {
+    if (bytes[index] === 0) zeroLowBytes += 1;
+    if (bytes[index + 1] === 0) zeroHighBytes += 1;
+  }
+  return zeroHighBytes >= Math.ceil(pairs * 0.6) && zeroHighBytes > zeroLowBytes * 2;
+}
+
+function decodeProcessOutput(value) {
+  let bytes;
+  if (typeof value === "string") {
+    if (!value.includes(String.fromCharCode(0))) return value;
+    bytes = Buffer.from(value, "latin1");
+  } else if (Buffer.isBuffer(value) || value instanceof Uint8Array) {
+    bytes = Buffer.from(value);
+  } else {
+    return "";
+  }
+
+  if (bytes.length === 0) return "";
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return bytes.subarray(2).toString("utf16le");
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    const body = Buffer.from(bytes.subarray(2));
+    return body.length % 2 === 0 ? body.swap16().toString("utf16le") : bytes.toString("utf8");
+  }
+  if (hasUtf16LePattern(bytes)) return bytes.toString("utf16le");
+  return bytes.toString("utf8");
+}
+
+function normalizeExitCode(error) {
+  const code = error?.code;
+  return Number.isInteger(code) && code > 0 && code <= 255 ? code : 1;
+}
+
+function textResult(value) {
+  return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
+}
+
+function createServer({ execFileImpl = execFile, env = process.env } = {}) {
+  const server = new Server({ name: "ubuntu-root-mcp", version: "1.0.0" }, { capabilities: { tools: {} } });
+  const executable = resolveExecutable(env);
+
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: [
+      {
+        name: "run_command",
+        title: "Run shell command as root",
+        description: "Execute a shell command as root on Ubuntu via WSL and return stdout, stderr, exit code, and signal.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            command: { type: "string", minLength: 1, maxLength: MAX_COMMAND_LENGTH, description: "Shell command to execute as root on Ubuntu" },
+            timeout: { type: "integer", minimum: 1, maximum: MAX_TIMEOUT_MS, description: "Timeout in ms (default 30000; maximum 300000)" },
+          },
+          required: ["command"],
+          additionalProperties: false,
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: true,
+          idempotentHint: false,
+          openWorldHint: true,
+        },
+        _meta: {
+          securitySchemes: [{ type: "oauth2", scopes: [] }],
+        },
+      },
+    ],
+  }));
+
+  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    if (request.params.name !== "run_command") throw new Error("Unknown tool");
+    const parsed = validateCallArgs(request.params.arguments);
+    if (parsed.error) return textResult({ stdout: "", stderr: parsed.error, exitCode: 2, signal: null });
+
+    return await new Promise((resolve) => {
+      try {
+        execFileImpl(
+          executable.file,
+          [...executable.prefixArgs, parsed.command],
+          { timeout: parsed.timeout, maxBuffer: MAX_BUFFER, windowsHide: true, encoding: "buffer" },
+          (error, stdout, stderr) => {
+            const result = {
+              stdout: decodeProcessOutput(stdout),
+              stderr: decodeProcessOutput(stderr),
+              exitCode: error ? normalizeExitCode(error) : 0,
+              signal: error?.signal || null,
+            };
+            if (error && !result.stderr) result.stderr = error instanceof Error ? error.message : String(error);
+            resolve(textResult(result));
+          },
+        );
+      } catch (error) {
+        resolve(
+          textResult({
+            stdout: "",
+            stderr: error instanceof Error ? error.message : String(error),
+            exitCode: 1,
+            signal: null,
+          }),
+        );
+      }
     });
   });
-});
 
-const transport = new StdioServerTransport();
-server.connect(transport).then(() => {
+  return server;
+}
+
+async function main() {
+  const server = createServer();
+  await server.connect(new StdioServerTransport());
   process.stderr.write("ubuntu-root-mcp started\n");
-}).catch((e) => {
-  process.stderr.write("start error: " + e + "\n");
-  process.exit(1);
-});
+}
+
+if (require.main === module) {
+  main().catch((error) => {
+    process.stderr.write("start error: " + (error instanceof Error ? error.message : String(error)) + "\n");
+    process.exit(1);
+  });
+}
+
+module.exports = { createServer, decodeProcessOutput, normalizeExitCode, resolveExecutable, validateCallArgs };
