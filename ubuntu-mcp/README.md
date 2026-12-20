@@ -15,14 +15,11 @@ The tool is declared destructive (`destructiveHint: true`): it runs arbitrary co
 1. MCP host starts `node server.js` on Windows.
 2. `server.js` executes the command inside Ubuntu via WSL.
 
-## Configuration
-
-`UBUNTU_WSL_EXE` and `UBUNTU_WSL_USER` can override `wsl.exe` and the default `root` user.
-
 ## Requirements
 
 - WSL2 Ubuntu distribution running.
 - Root access available inside the distribution (WSL default).
+- `UBUNTU_WSL_EXE` and `UBUNTU_WSL_USER` can override `wsl.exe` and the default `root` user.
 - Commands are limited to 8192 characters; timeout defaults to 30 seconds and is capped at 5 minutes.
 
 ## Configuration

@@ -88,9 +88,11 @@ test("normalizes synchronous spawn errors", async () => {
 });
 
 test("validates limits and resolves WSL defaults", () => {
+  assert.match(validateCallArgs({ command: "whoami", timeout: 0 }).error, /timeout must be an integer/);
   assert.match(validateCallArgs({ command: "whoami", timeout: 300_001 }).error, /timeout must be an integer/);
   assert.match(validateCallArgs({ command: "x".repeat(8193) }).error, /at most 8192 characters/);
-  assert.match(validateCallArgs({ command: "whoami", extra: true }).command, /whoami/);
+  assert.match(validateCallArgs({ command: "whoami" + String.fromCharCode(0) }).error, /NUL bytes/);
+  assert.match(validateCallArgs({ command: "whoami", extra: true }).error, /only command and timeout/);
   assert.deepEqual(resolveExecutable({}), {
     file: "wsl.exe",
     prefixArgs: ["-u", "root", "-e", "bash", "-c"],

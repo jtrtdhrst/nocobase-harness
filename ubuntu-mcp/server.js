@@ -19,6 +19,9 @@ function validateCallArgs(input) {
   if (!input || typeof input !== "object" || typeof input.command !== "string") {
     return { error: "command must be a non-empty string" };
   }
+  if (Object.keys(input).some((key) => key !== "command" && key !== "timeout")) {
+    return { error: "only command and timeout arguments are supported" };
+  }
   if (
     input.command.trim().length === 0 ||
     input.command.length > MAX_COMMAND_LENGTH ||
