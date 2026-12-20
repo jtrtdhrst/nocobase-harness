@@ -57,6 +57,7 @@ test("docs is read-only and requests a JSON command reference", async () => {
 });
 
 test("rejects malformed docs arguments before running the CLI", () => {
+  assert.deepEqual(validateDocsArgs(undefined), { command: [] });
   assert.match(validateDocsArgs({ command: ["issue", 5] }).error, /every command value must be a string/);
   assert.match(validateDocsArgs({ command: ["issue"], extra: true }).error, /only command is supported/);
   assert.match(validateDocsArgs({ command: Array(129).fill("issue") }).error, /at most 128 values/);
