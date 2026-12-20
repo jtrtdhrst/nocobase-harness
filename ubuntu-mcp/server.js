@@ -13,7 +13,7 @@ const ENV_DIAGNOSTICS_COMMAND = [
   "printf 'UID='; id -u",
   "printf 'WORKING_DIRECTORY='; pwd",
   "printf 'KERNEL='; uname -srmo",
-  "printf 'OS='; . /etc/os-release && printf '%s %s\n' "$NAME" "$VERSION_ID"",
+  "printf 'OS='; . /etc/os-release && printf '%s %s\n' \"$NAME\" \"$VERSION_ID\"",
   "printf 'ROOT_FILESYSTEM='; df -hP / | tail -n 1",
   "if command -v docker >/dev/null 2>&1; then printf 'DOCKER_CLI='; docker --version; if docker info --format 'DOCKER_SERVER={{.ServerVersion}}' 2>/dev/null; then :; else printf 'DOCKER_SERVER=unavailable\n'; fi; else printf 'DOCKER_CLI=not-installed\n'; fi",
 ].join("; ");
