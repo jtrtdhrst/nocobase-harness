@@ -42,7 +42,7 @@ function validateDocsArgs(input) {
   const command = input.command === undefined ? [] : input.command;
   if (!Array.isArray(command)) return { error: "command must be an array of strings" };
   if (command.length > MAX_ARGS) return { error: "command may contain at most " + MAX_ARGS + " values" };
-  if (command.some((arg) => typeof arg !== "string" || arg.includes("\\0") || arg.length > MAX_ARG_LENGTH)) return { error: "every command value must be a string of at most " + MAX_ARG_LENGTH + " characters without NUL bytes" };
+  if (command.some((arg) => typeof arg !== "string" || arg.includes("\0") || arg.length > MAX_ARG_LENGTH)) return { error: "every command value must be a string of at most " + MAX_ARG_LENGTH + " characters without NUL bytes" };
   return { command };
 }
 

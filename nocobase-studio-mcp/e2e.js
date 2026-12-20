@@ -25,7 +25,15 @@ async function main() {
   try {
     await client.connect(transport);
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map((tool) => tool.name), ["run"]);
+    assert.deepEqual(tools.map((tool) => tool.name), ["docs", "run"]);
+
+    const docsResult = decodeToolResult(
+      await client.callTool({ name: "docs", arguments: { command: ["issue", "get"] } }),
+      "docs issue get",
+    );
+    const docsEnvelope = JSON.parse(docsResult.stdout);
+    assert.equal(docsEnvelope.result.command.id, "issue:get");
+    console.log("PASS docs issue get");
 
     const commands = [
       ["--version"],
@@ -38,7 +46,7 @@ async function main() {
       decodeToolResult(await client.callTool({ name: "run", arguments: { args } }), command);
       console.log(`PASS ${command}`);
     }
-    console.log(`E2E PASS — ${tools.length} MCP tool, ${commands.length} read-only CLI commands`);
+    console.log(`E2E PASS — ${tools.length} MCP tools, 1 docs lookup, ${commands.length} read-only CLI commands`);
   } finally {
     await client.close();
   }

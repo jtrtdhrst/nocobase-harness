@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
 const { InMemoryTransport } = require("@modelcontextprotocol/sdk/inMemory.js");
-const { createServer, resolveExecutable, validateCallArgs } = require("./server.js");
+const { createServer, resolveExecutable, validateCallArgs, validateDocsArgs } = require("./server.js");
 
 async function callRun(options, args) {
   const server = createServer(options);
@@ -24,6 +24,44 @@ function parseResult(result) {
   assert.ok(entry?.text, "expected JSON text result");
   return JSON.parse(entry.text);
 }
+
+test("docs is read-only and requests a JSON command reference", async () => {
+  let invocation;
+  const server = createServer({
+    platform: "linux",
+    env: { NB_STUDIO_BIN: "/custom/nb-studio" },
+    execFileImpl: (file, args, options, callback) => {
+      invocation = { file, args, options };
+      callback(null, Buffer.from('{"ok":true,"result":{"command":{"id":"issue:get"}}}', "utf8"), Buffer.alloc(0));
+    },
+  });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "studio-mcp-docs-test", version: "1.0.0" });
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  try {
+    const { tools } = await client.listTools();
+    const docs = tools.find((tool) => tool.name === "docs");
+    assert.ok(docs);
+    assert.equal(docs.annotations.readOnlyHint, true);
+    assert.equal(docs.annotations.destructiveHint, false);
+    const result = await client.callTool({ name: "docs", arguments: { command: ["issue", "get"] } });
+    assert.deepEqual(invocation.args, ["docs", "issue", "get", "--json"]);
+    assert.equal(invocation.options.timeout, 60_000);
+    assert.equal(parseResult(result).exitCode, 0);
+    assert.match(parseResult(result).stdout, /issue:get/);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+test("rejects malformed docs arguments before running the CLI", () => {
+  assert.match(validateDocsArgs({ command: ["issue", 5] }).error, /every command value must be a string/);
+  assert.match(validateDocsArgs({ command: ["issue"], extra: true }).error, /only command is supported/);
+  assert.match(validateDocsArgs({ command: Array(129).fill("issue") }).error, /at most 128 values/);
+  assert.match(validateDocsArgs({ command: ["issue\u0000get"] }).error, /NUL bytes/);
+});
 
 test("runs the nb-studio executable directly on Linux", async () => {
   let invocation;

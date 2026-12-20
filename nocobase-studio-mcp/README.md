@@ -6,7 +6,10 @@ Local stdio MCP server that exposes the NocoBase Studio CLI (`nb-studio`) runnin
 
 | Tool | Input | Output |
 | --- | --- | --- |
+| `docs` | `{ command?: string[] }` | CLI command reference, including API method/path/permission when available |
 | `run` | `{ args: string[], timeout?: number }` | JSON `{ stdout, stderr, exitCode, signal }` |
+
+Use docs before an unfamiliar command: it reads the connected server's own CLI reference and is marked read-only. For example, { command: ["issue", "get"] } returns the syntax, HTTP method/path, and required NocoBase action when available. Use run for the actual CLI operation; it accepts both reads and writes, so include --json when supported and treat it as state-changing unless the command documentation says otherwise.
 
 The server does not parse nb-studio's JSON output. It captures process output as bytes, decodes UTF-8 and WSL UTF-16 diagnostics, and normalizes non-shell-sized process error codes to `1`. It does not retry commands, so it cannot duplicate a mutation after an uncertain transport failure.
 
@@ -55,7 +58,7 @@ npm test
 npm run e2e
 ```
 
-The E2E command starts this MCP over stdio and checks `nb-studio --version`, `whoami --json`, `project list --json` and `issue search --limit 1 --json`. These checks are read-only and require an authenticated `nb-studio` profile.
+The E2E command starts this MCP over stdio, checks that docs returns the published schema for issue get, then runs nb-studio --version, whoami --json, project list --json and issue search --limit 1 --json. These checks are read-only and require an authenticated nb-studio profile.
 
 ## E2E status (2026-12-19)
 
