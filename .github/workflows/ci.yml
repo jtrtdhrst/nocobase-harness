@@ -36,6 +36,11 @@ jobs:
       - name: Test Studio MCP
         run: npm test
         working-directory: nocobase-studio-mcp
+      - name: Test Studio MCP E2E
+        env:
+          NB_STUDIO_E2E_MEMORY_ONLY: "1"
+        run: npm run e2e
+        working-directory: nocobase-studio-mcp
       - name: Install Ubuntu MCP dependencies
         run: npm ci
         working-directory: ubuntu-mcp
