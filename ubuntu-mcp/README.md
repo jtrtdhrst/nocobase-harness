@@ -6,9 +6,10 @@ Local stdio MCP server that executes shell commands as root on the WSL Ubuntu di
 
 | Tool | Input | Output |
 | --- | --- | --- |
-| `run_command` | `{ command: string, timeout?: number }` | stdout, stderr, exit code |
+| `inspect_environment` | no arguments | Read-only Ubuntu, WSL, disk and Docker preflight |
+| `run_command` | `{ command: string, timeout?: number }` | stdout, stderr, exit code and signal |
 
-The tool is declared destructive (`destructiveHint: true`): it runs arbitrary commands as root.
+`inspect_environment` is marked read-only and reports only host basics. `run_command` is declared destructive (`destructiveHint: true`): it runs arbitrary commands as root. Start with the preflight when a build or deployment depends on WSL/Docker, then use `run_command` for the specific operation.
 
 ## Execution chain
 
@@ -52,4 +53,4 @@ The server is self-contained: the only dependency is `@modelcontextprotocol/sdk`
 - Environment: kernel `6.6.87.2-microsoft-standard-WSL2`, Node `v24.22.3`, WSL root disk 13% used.
 - Timeout handling: `sleep 5` with `timeout: 500` returns structured JSON with `signal: "SIGTERM"`.
 
-The Ubuntu host itself was healthy at the last live check: WSL2 running, Docker 29.10.0 with healthy containers, working DNS. Automated tests cover argument validation, WSL invocation, UTF-16 WSL diagnostics, and process error-code normalization.
+The Ubuntu host itself was healthy at the last live check: WSL2 running, Docker 29.10.0 with healthy containers, working DNS. Automated tests cover the read-only preflight, argument validation, WSL invocation, UTF-16 WSL diagnostics, and process error-code normalization. The preflight does not inspect environment variables or file contents.

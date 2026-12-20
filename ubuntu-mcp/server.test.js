@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
 const { InMemoryTransport } = require("@modelcontextprotocol/sdk/inMemory.js");
-const { createServer, resolveExecutable, validateCallArgs } = require("./server.js");
+const { createServer, resolveExecutable, validateCallArgs, ENV_DIAGNOSTICS_COMMAND, INSPECT_TIMEOUT_MS } = require("./server.js");
 
 async function callRun(options, args) {
   const server = createServer(options);
@@ -23,6 +23,38 @@ function parseResult(result) {
   assert.ok(entry?.text, "expected JSON text result");
   return JSON.parse(entry.text);
 }
+
+test("inspect_environment is a read-only WSL preflight", async () => {
+  let invocation;
+  const server = createServer({
+    env: { UBUNTU_WSL_EXE: "wsl-test.exe", UBUNTU_WSL_USER: "root" },
+    execFileImpl: (file, args, options, callback) => {
+      invocation = { file, args, options };
+      callback(null, Buffer.from("USER=root\nUID=0\nDOCKER_SERVER=29.10.0\n", "utf8"), Buffer.alloc(0));
+    },
+  });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "ubuntu-mcp-inspect-test", version: "1.0.0" });
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  try {
+    const { tools } = await client.listTools();
+    const inspect = tools.find((tool) => tool.name === "inspect_environment");
+    assert.ok(inspect);
+    assert.equal(inspect.annotations.readOnlyHint, true);
+    assert.equal(inspect.annotations.destructiveHint, false);
+    const result = await client.callTool({ name: "inspect_environment", arguments: {} });
+    assert.equal(invocation.file, "wsl-test.exe");
+    assert.deepEqual(invocation.args.slice(0, 5), ["-u", "root", "-e", "bash", "-c"]);
+    assert.equal(invocation.args[5], ENV_DIAGNOSTICS_COMMAND);
+    assert.equal(invocation.options.timeout, INSPECT_TIMEOUT_MS);
+    assert.equal(parseResult(result).exitCode, 0);
+    assert.match(parseResult(result).stdout, /DOCKER_SERVER=29\.10\.0/);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
 
 test("runs the command as root through WSL and preserves UTF-8 output", async () => {
   let invocation;

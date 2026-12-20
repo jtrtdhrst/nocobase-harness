@@ -1,6 +1,6 @@
 {
   "name": "ubuntu-mcp",
-  "version": "1.0.0",
+  "version": "1.1.0"
   "private": true,
   "description": "stdio MCP server exposing a root shell on WSL Ubuntu",
   "main": "server.js",
