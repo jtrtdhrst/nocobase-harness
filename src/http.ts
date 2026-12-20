@@ -3,12 +3,13 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { Server as ProtocolServer } from "@modelcontextprotocol/sdk/server/index.js";
 import type { HarnessConfig } from "./config.js";
 import type { McpGateway } from "./mcp-gateway.js";
 import { createMcpServer } from "./server.js";
 
 interface Session {
-  server: McpServer;
+  server: McpServer | ProtocolServer;
   transport: StreamableHTTPServerTransport;
   profile?: string;
   path: string;
