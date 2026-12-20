@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { loadConfig } from "../src/config.js";
 import { createHttpServer } from "../src/http.js";
+import { failedScenarioNames } from "../src/scenarios.js";
 import { startStubNocoBase } from "../tests/fixtures/stub-nocobase.js";
 
 function textOf(result: unknown): string {
@@ -85,8 +86,9 @@ async function main(): Promise<void> {
       }
     } else {
       const allText = textOf(await client.callTool({ name: "run_all_e2e_scenarios", arguments: {} }));
-      if (!/"ok":\s*true/.test(allText)) {
-        throw new Error(`Full E2E run did not pass: ${allText}`);
+      const failures = failedScenarioNames(JSON.parse(allText));
+      if (failures.length > 0) {
+        throw new Error(`Full E2E run failed for: ${failures.join(", ")}`);
       }
     }
 

@@ -80,3 +80,18 @@ export async function runAllScenarios(context: ScenarioContext): Promise<Scenari
   }
   return results;
 }
+
+export function failedScenarioNames(results: unknown): string[] {
+  if (!Array.isArray(results) || results.length === 0) return ["no scenario results"];
+
+  const failed: string[] = [];
+  results.forEach((result, index) => {
+    const record = result && typeof result === "object" ? (result as Record<string, unknown>) : undefined;
+    const name = typeof record?.name === "string" ? record.name : `scenario ${index + 1}`;
+    const steps = record?.steps;
+    const hasFailedStep =
+      !Array.isArray(steps) || steps.length === 0 || steps.some((entry) => !entry || typeof entry !== "object" || (entry as Record<string, unknown>).ok !== true);
+    if (record?.ok !== true || hasFailedStep) failed.push(name);
+  });
+  return failed;
+}

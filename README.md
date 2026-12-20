@@ -40,7 +40,7 @@ Each MCP server used with this harness has its own directory, with configuration
 | `github-mcp/` | GitHub platform | remote HTTP (Cloudflare Access) |
 | `ubuntu-mcp/` | Ubuntu root shell (WSL) | stdio |
 
-See each directory's `README.md` for the endpoint, tools and the verified E2E status (2026-12-19: all configured servers PASS). The Node-based servers are self-contained: run `npm install` and `npm start` inside the directory.
+See each directory's `README.md` for its endpoint, tools and verification steps. The Node-based servers are self-contained: run `npm install` and `npm start` inside the directory.
 
 ## Local development
 
@@ -60,6 +60,8 @@ npm test
 npm run build
 npm run e2e:http      # starts a stub NocoBase + the harness, drives it through a real MCP client
 ```
+
+For the NocoBase Studio CLI bridge, run `npm ci`, `npm test` and `npm run e2e` inside `nocobase-studio-mcp/`. The E2E uses read-only CLI commands through the real stdio MCP transport.
 
 `npm run e2e:browser` runs the Playwright request specs against `NOCOBASE_URL` (default `http://nocobase-v3-beta.localhost`).
 
