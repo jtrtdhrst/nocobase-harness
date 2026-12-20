@@ -37,28 +37,55 @@ function validateCallArgs(input) {
 }
 
 function validateDocsArgs(input) {
-  if (!input || typeof input !== "object" || Array.isArray(input)) return { error: "command must be an array of strings" };
-  if (Object.keys(input).some((key) => key !== "command")) return { error: "only command is supported" };
-  const command = input.command === undefined ? [] : input.command;
+  const args = input === undefined ? {} : input;
+  if (!args || typeof args !== "object" || Array.isArray(args)) {
+    return { error: "command must be an array of strings" };
+  }
+  if (Object.keys(args).some((key) => key !== "command")) {
+    return { error: "only command is supported" };
+  }
+  const command = args.command === undefined ? [] : args.command;
   if (!Array.isArray(command)) return { error: "command must be an array of strings" };
-  if (command.length > MAX_ARGS) return { error: "command may contain at most " + MAX_ARGS + " values" };
-  if (command.some((arg) => typeof arg !== "string" || arg.includes("\0") || arg.length > MAX_ARG_LENGTH)) return { error: "every command value must be a string of at most " + MAX_ARG_LENGTH + " characters without NUL bytes" };
+  if (command.length > MAX_ARGS) {
+    return { error: "command may contain at most " + MAX_ARGS + " values" };
+  }
+  if (command.some((arg) => typeof arg !== "string" || arg.includes("\0") || arg.length > MAX_ARG_LENGTH)) {
+    return { error: "every command value must be a string of at most " + MAX_ARG_LENGTH + " characters without NUL bytes" };
+  }
   return { command };
 }
 
 function runNbStudio(execFileImpl, executable, args, timeout) {
   return new Promise((resolve) => {
     try {
-      execFileImpl(executable.file, [...executable.prefixArgs, ...args], { timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true, encoding: "buffer" }, (error, stdout, stderr) => {
-        const result = { stdout: decodeProcessOutput(stdout), stderr: decodeProcessOutput(stderr), exitCode: error ? normalizeExitCode(error) : 0, signal: error?.signal || null };
-        if (error && !result.stderr) result.stderr = error.message;
-        resolve(textResult(result));
-      });
+      execFileImpl(
+        executable.file,
+        [...executable.prefixArgs, ...args],
+        { timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true, encoding: "buffer" },
+        (error, stdout, stderr) => {
+          const result = {
+            stdout: decodeProcessOutput(stdout),
+            stderr: decodeProcessOutput(stderr),
+            exitCode: error ? normalizeExitCode(error) : 0,
+            signal: error?.signal || null,
+          };
+          if (error && !result.stderr) {
+            result.stderr = error instanceof Error ? error.message : String(error);
+          }
+          resolve(textResult(result));
+        },
+      );
     } catch (error) {
-      resolve(textResult({ stdout: "", stderr: error instanceof Error ? error.message : String(error), exitCode: 1, signal: null }));
+      resolve(textResult({
+        stdout: "",
+        stderr: error instanceof Error ? error.message : String(error),
+        exitCode: 1,
+        signal: null,
+      }));
     }
   });
 }
+
 function hasUtf16LePattern(bytes) {
   if (bytes.length < 4 || bytes.length % 2 !== 0) return false;
 
