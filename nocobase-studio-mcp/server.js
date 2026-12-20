@@ -52,7 +52,7 @@ function hasUtf16LePattern(bytes) {
 function decodeProcessOutput(value) {
   let bytes;
   if (typeof value === "string") {
-    if (!value.includes("\\0")) return value;
+    if (!value.includes("\0")) return value;
     bytes = Buffer.from(value, "latin1");
   } else if (Buffer.isBuffer(value) || value instanceof Uint8Array) {
     bytes = Buffer.from(value);
