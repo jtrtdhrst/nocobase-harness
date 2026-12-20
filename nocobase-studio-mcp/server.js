@@ -75,7 +75,12 @@ function decodeProcessOutput(value) {
   return bytes.toString("utf8");
 }
 
+function isTimedOut(error) {
+  return error?.code === "ETIMEDOUT" || (error?.killed === true && Boolean(error?.signal));
+}
+
 function normalizeExitCode(error) {
+  if (isTimedOut(error)) return 124;
   const code = error?.code;
   return Number.isInteger(code) && code >= 0 && code <= 255 ? code : 1;
 }
@@ -126,12 +131,19 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
           [...executable.prefixArgs, ...parsed.args],
           { timeout: parsed.timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true, encoding: "buffer" },
           (error, stdout, stderr) => {
+            const timedOut = Boolean(error && isTimedOut(error));
             const result = {
               stdout: decodeProcessOutput(stdout),
               stderr: decodeProcessOutput(stderr),
               exitCode: error ? normalizeExitCode(error) : 0,
               signal: error?.signal || null,
             };
+            if (timedOut) {
+              result.timedOut = true;
+              if (!result.stderr) {
+                result.stderr = `Command timed out after ${parsed.timeout} ms${error.signal ? ` (${error.signal})` : ""}`;
+              }
+            }
             if (error && !result.stderr) result.stderr = error.message;
             resolve(textResult(result));
           },
@@ -165,4 +177,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createServer, decodeProcessOutput, normalizeExitCode, resolveExecutable, validateCallArgs };
+module.exports = { createServer, decodeProcessOutput, isTimedOut, normalizeExitCode, resolveExecutable, validateCallArgs };

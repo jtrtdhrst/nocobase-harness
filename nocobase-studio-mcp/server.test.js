@@ -127,6 +127,30 @@ test("decodes WSL UTF-16 output and normalizes unsigned exit codes", async () =>
   });
 });
 
+test("returns a clear timeout status when nb-studio hangs", async () => {
+  const result = await callRun(
+    {
+      platform: "linux",
+      execFileImpl: (_file, _args, _options, callback) => {
+        const error = new Error("Command timed out");
+        error.code = "ETIMEDOUT";
+        error.killed = true;
+        error.signal = "SIGTERM";
+        callback(error, Buffer.from("partial stdout", "utf8"), Buffer.alloc(0));
+      },
+    },
+    { args: ["auth", "list"], timeout: 10_000 },
+  );
+
+  assert.deepEqual(parseResult(result), {
+    stdout: "partial stdout",
+    stderr: "Command timed out after 10000 ms (SIGTERM)",
+    exitCode: 124,
+    signal: "SIGTERM",
+    timedOut: true,
+  });
+});
+
 test("rejects malformed or out-of-range arguments without running the CLI", () => {
   assert.match(validateCallArgs({ args: ["whoami", 3] }).error, /every arg must be a string/);
   assert.match(validateCallArgs({ args: ["whoami"], unexpected: true }).error, /only args and timeout/);
