@@ -36,6 +36,29 @@ function validateCallArgs(input) {
   return { args: input.args, timeout };
 }
 
+function validateDocsArgs(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { error: "command must be an array of strings" };
+  if (Object.keys(input).some((key) => key !== "command")) return { error: "only command is supported" };
+  const command = input.command === undefined ? [] : input.command;
+  if (!Array.isArray(command)) return { error: "command must be an array of strings" };
+  if (command.length > MAX_ARGS) return { error: "command may contain at most " + MAX_ARGS + " values" };
+  if (command.some((arg) => typeof arg !== "string" || arg.includes("\\0") || arg.length > MAX_ARG_LENGTH)) return { error: "every command value must be a string of at most " + MAX_ARG_LENGTH + " characters without NUL bytes" };
+  return { command };
+}
+
+function runNbStudio(execFileImpl, executable, args, timeout) {
+  return new Promise((resolve) => {
+    try {
+      execFileImpl(executable.file, [...executable.prefixArgs, ...args], { timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true, encoding: "buffer" }, (error, stdout, stderr) => {
+        const result = { stdout: decodeProcessOutput(stdout), stderr: decodeProcessOutput(stderr), exitCode: error ? normalizeExitCode(error) : 0, signal: error?.signal || null };
+        if (error && !result.stderr) result.stderr = error.message;
+        resolve(textResult(result));
+      });
+    } catch (error) {
+      resolve(textResult({ stdout: "", stderr: error instanceof Error ? error.message : String(error), exitCode: 1, signal: null }));
+    }
+  });
+}
 function hasUtf16LePattern(bytes) {
   if (bytes.length < 4 || bytes.length % 2 !== 0) return false;
 
@@ -82,15 +105,23 @@ function textResult(value) {
 }
 
 function createServer({ execFileImpl = execFile, platform = process.platform, env = process.env } = {}) {
-  const server = new Server({ name: "nocobase-studio-mcp", version: "1.1.0" }, { capabilities: { tools: {} } });
+  const server = new Server({ name: "nocobase-studio-mcp", version: "1.2.0" }, { capabilities: { tools: {} } });
   const executable = resolveExecutable(platform, env);
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
       {
+        name: "docs",
+        title: "Read nb-studio command docs",
+        description: "Read the command reference published by the connected NocoBase Studio. Pass command tokens after docs, for example [\"issue\",\"get\"], or omit command for the CLI overview. This tool is read-only and returns JSON including API method, path, and required action when published.",
+        inputSchema: { type: "object", properties: { command: { type: "array", items: { type: "string" }, description: "Tokens after nb-studio docs, e.g. [\"issue\",\"get\"]" } }, required: [], additionalProperties: false },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+        _meta: { securitySchemes: [{ type: "oauth2", scopes: [] }] },
+      },
+      {
         name: "run",
         title: "Run nb-studio command",
-        description: "Run an nb-studio CLI command against NocoBase Studio and return stdout/stderr/exit code. Pass args as an array, e.g. [\"whoami\",\"--json\"].",
+        description: "Run an nb-studio CLI command against NocoBase Studio and return stdout, stderr, exit code, and signal. Pass arguments as an array, e.g. [\"whoami\",\"--json\"]. Read unfamiliar syntax with docs first; this tool also accepts write commands. Add --json when supported for structured results.",
         inputSchema: {
           type: "object",
           properties: {
@@ -112,38 +143,16 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    if (request.params.name === "docs") {
+      const parsed = validateDocsArgs(request.params.arguments);
+      if (parsed.error) return textResult({ stdout: "", stderr: parsed.error, exitCode: 2, signal: null });
+      return runNbStudio(execFileImpl, executable, ["docs", ...parsed.command, "--json"], DEFAULT_TIMEOUT_MS);
+    }
     if (request.params.name !== "run") throw new Error("Unknown tool");
     const parsed = validateCallArgs(request.params.arguments);
     if (parsed.error) return textResult({ stdout: "", stderr: parsed.error, exitCode: 2, signal: null });
 
-    return await new Promise((resolve) => {
-      try {
-        execFileImpl(
-          executable.file,
-          [...executable.prefixArgs, ...parsed.args],
-          { timeout: parsed.timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true, encoding: "buffer" },
-          (error, stdout, stderr) => {
-            const result = {
-              stdout: decodeProcessOutput(stdout),
-              stderr: decodeProcessOutput(stderr),
-              exitCode: error ? normalizeExitCode(error) : 0,
-              signal: error?.signal || null,
-            };
-            if (error && !result.stderr) result.stderr = error.message;
-            resolve(textResult(result));
-          },
-        );
-      } catch (error) {
-        resolve(
-          textResult({
-            stdout: "",
-            stderr: error instanceof Error ? error.message : String(error),
-            exitCode: 1,
-            signal: null,
-          }),
-        );
-      }
-    });
+    return runNbStudio(execFileImpl, executable, parsed.args, parsed.timeout);
   });
 
   return server;
@@ -162,4 +171,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createServer, decodeProcessOutput, normalizeExitCode, resolveExecutable, validateCallArgs };
+module.exports = { createServer, decodeProcessOutput, normalizeExitCode, resolveExecutable, validateCallArgs, validateDocsArgs };
