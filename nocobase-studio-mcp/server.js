@@ -36,6 +36,47 @@ function validateCallArgs(input) {
   return { args: input.args, timeout };
 }
 
+function hasUtf16LePattern(bytes) {
+  if (bytes.length < 4 || bytes.length % 2 !== 0) return false;
+
+  const pairs = bytes.length / 2;
+  let zeroLowBytes = 0;
+  let zeroHighBytes = 0;
+  for (let index = 0; index < bytes.length; index += 2) {
+    if (bytes[index] === 0) zeroLowBytes += 1;
+    if (bytes[index + 1] === 0) zeroHighBytes += 1;
+  }
+  return zeroHighBytes >= Math.ceil(pairs * 0.6) && zeroHighBytes > zeroLowBytes * 2;
+}
+
+function decodeProcessOutput(value) {
+  let bytes;
+  if (typeof value === "string") {
+    if (!value.includes("\0")) return value;
+    bytes = Buffer.from(value, "latin1");
+  } else if (Buffer.isBuffer(value) || value instanceof Uint8Array) {
+    bytes = Buffer.from(value);
+  } else {
+    return "";
+  }
+
+  if (bytes.length === 0) return "";
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return bytes.subarray(2).toString("utf16le");
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    const body = Buffer.from(bytes.subarray(2));
+    return body.length % 2 === 0 ? body.swap16().toString("utf16le") : bytes.toString("utf8");
+  }
+  if (hasUtf16LePattern(bytes)) return bytes.toString("utf16le");
+  return bytes.toString("utf8");
+}
+
+function normalizeExitCode(error) {
+  const code = error?.code;
+  return Number.isInteger(code) && code >= 0 && code <= 255 ? code : 1;
+}
+
 function textResult(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
 }
@@ -80,12 +121,12 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
         execFileImpl(
           executable.file,
           [...executable.prefixArgs, ...parsed.args],
-          { timeout: parsed.timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+          { timeout: parsed.timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true, encoding: "buffer" },
           (error, stdout, stderr) => {
             const result = {
-              stdout: typeof stdout === "string" ? stdout : "",
-              stderr: typeof stderr === "string" ? stderr : "",
-              exitCode: error ? (Number.isInteger(error.code) ? error.code : 1) : 0,
+              stdout: decodeProcessOutput(stdout),
+              stderr: decodeProcessOutput(stderr),
+              exitCode: error ? normalizeExitCode(error) : 0,
               signal: error?.signal || null,
             };
             if (error && !result.stderr) result.stderr = error.message;
@@ -121,4 +162,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createServer, resolveExecutable, validateCallArgs };
+module.exports = { createServer, decodeProcessOutput, normalizeExitCode, resolveExecutable, validateCallArgs };

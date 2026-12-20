@@ -8,7 +8,7 @@ Local stdio MCP server that exposes the NocoBase Studio CLI (`nb-studio`) runnin
 | --- | --- | --- |
 | `run` | `{ args: string[], timeout?: number }` | JSON `{ stdout, stderr, exitCode, signal }` |
 
-The server never interprets the CLI output: it forwards arguments and returns the raw result.
+The server does not parse nb-studio's JSON output. It captures process output as bytes, decodes UTF-8 and WSL UTF-16 diagnostics, and normalizes non-shell-sized process error codes to `1`. It does not retry commands, so it cannot duplicate a mutation after an uncertain transport failure.
 
 ## Execution chain
 
