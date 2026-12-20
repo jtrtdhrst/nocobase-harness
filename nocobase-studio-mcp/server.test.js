@@ -33,7 +33,7 @@ test("runs the nb-studio executable directly on Linux", async () => {
       env: { NB_STUDIO_BIN: "/custom/nb-studio" },
       execFileImpl: (file, args, options, callback) => {
         invocation = { file, args, options };
-        callback(null, "version output", "");
+        callback(null, Buffer.from("version output", "utf8"), Buffer.alloc(0));
       },
     },
     { args: ["--version"] },
@@ -42,6 +42,7 @@ test("runs the nb-studio executable directly on Linux", async () => {
   assert.equal(invocation.file, "/custom/nb-studio");
   assert.deepEqual(invocation.args, ["--version"]);
   assert.equal(invocation.options.timeout, 60_000);
+  assert.equal(invocation.options.encoding, "buffer");
   assert.deepEqual(parseResult(result), { stdout: "version output", stderr: "", exitCode: 0, signal: null });
 });
 
@@ -78,6 +79,31 @@ test("keeps process failures numeric and includes their message", async () => {
   );
 
   assert.deepEqual(parseResult(result), { stdout: "", stderr: "not found", exitCode: 1, signal: null });
+});
+
+
+test("decodes WSL UTF-16 output and normalizes unsigned exit codes", async () => {
+  const diagnostic = "Próba połączenia nie powiodła się. Kod błędu: Wsl/Service/0x8007274c.";
+  const result = await callRun(
+    {
+      platform: "win32",
+      env: { NB_STUDIO_WSL_PATH: "/home/milos/bin/nb-studio" },
+      execFileImpl: (file, args, options, callback) => {
+        assert.equal(options.encoding, "buffer");
+        const error = new Error("WSL service unavailable");
+        error.code = 0xffff_ffff;
+        callback(error, Buffer.from(diagnostic, "utf16le"), Buffer.alloc(0));
+      },
+    },
+    { args: ["issue", "subscribe", "PM-28", "--json"] },
+  );
+
+  assert.deepEqual(parseResult(result), {
+    stdout: diagnostic,
+    stderr: "WSL service unavailable",
+    exitCode: 1,
+    signal: null,
+  });
 });
 
 test("rejects malformed or out-of-range arguments without running the CLI", () => {
