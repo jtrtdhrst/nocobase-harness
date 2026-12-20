@@ -2,12 +2,22 @@ const { Server } = require("@modelcontextprotocol/sdk/server/index.js");
 const { StdioServerTransport } = require("@modelcontextprotocol/sdk/server/stdio.js");
 const { CallToolRequestSchema, ListToolsRequestSchema } = require("@modelcontextprotocol/sdk/types.js");
 const { execFile } = require("node:child_process");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { createHash, randomUUID } = require("node:crypto");
 
 const DEFAULT_NB_STUDIO_PATH = "/home/milos/.local/bin/nb-studio";
 const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_TIMEOUT_MS = 300_000;
 const MAX_ARGS = 128;
 const MAX_ARG_LENGTH = 8_192;
+const MAX_MEMORY_BYTES = 16 * 1024;
+const MEMORY_WARNING_BYTES = 4 * 1024;
+const MAX_MEMORY_FILES = 50;
+const MEMORY_WARNING_COUNT = 45;
+const MEMORY_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SHA256 = /^[a-f0-9]{64}$/;
+const memoryLocks = new Map();
 
 function resolveExecutable(platform, env) {
   const nbStudioPath = env.NB_STUDIO_WSL_PATH || env.NB_STUDIO_BIN || DEFAULT_NB_STUDIO_PATH;
@@ -89,8 +99,300 @@ function textResult(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
 }
 
-function createServer({ execFileImpl = execFile, platform = process.platform, env = process.env } = {}) {
-  const server = new Server({ name: "nocobase-studio-mcp", version: "1.1.0" }, { capabilities: { tools: {} } });
+async function withMemoryLock(key, operation) {
+  const previous = memoryLocks.get(key) || Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => { release = resolve; });
+  const queued = previous.then(() => current);
+  memoryLocks.set(key, queued);
+  await previous;
+  try {
+    return await operation();
+  } finally {
+    release();
+    if (memoryLocks.get(key) === queued) memoryLocks.delete(key);
+  }
+}
+
+function toolError(code, message, details) {
+  return {
+    isError: true,
+    content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code, message, ...(details ? { details } : {}) } }, null, 2) }],
+  };
+}
+
+function isWithin(directory, target) {
+  const relative = path.relative(directory, target);
+  return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+}
+
+function sha256(content) {
+  return createHash("sha256").update(content).digest("hex");
+}
+
+function memoryWarnings(memoryCount, bytes) {
+  const warnings = [];
+  if (memoryCount >= MEMORY_WARNING_COUNT) warnings.push(`repository has ${memoryCount} memories; tidy up before exceeding ${MAX_MEMORY_FILES}`);
+  if (bytes > MEMORY_WARNING_BYTES) warnings.push("memory is over 4 KB; consider splitting or moving detail to docs");
+  return warnings;
+}
+
+function parseFrontMatter(content) {
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  if (!match) return { error: "memory content must start with YAML front matter delimited by ---" };
+  const values = {};
+  for (const line of match[1].split(/\r?\n/)) {
+    const field = line.match(/^(name|description|type|modified):\s*(.*?)\s*$/);
+    if (!field) continue;
+    let value = field[2];
+    if (value.length >= 2 && ((value.startsWith("\"") && value.endsWith("\"")) || (value.startsWith("'") && value.endsWith("'")))) {
+      value = value.slice(1, -1);
+    }
+    values[field[1]] = value;
+  }
+  for (const key of ["name", "description", "type", "modified"]) {
+    if (!values[key]) return { error: `memory front matter is missing ${key}` };
+  }
+  if (values.description.length > 200) return { error: "memory description must be at most 200 characters" };
+  if (!["feedback", "project", "reference"].includes(values.type)) {
+    return { error: "memory type must be feedback, project, or reference" };
+  }
+  const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(values.modified) ? new Date(`${values.modified}T00:00:00Z`) : null;
+  if (!parsedDate || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== values.modified) {
+    return { error: "memory modified must be a date in YYYY-MM-DD format" };
+  }
+  return { values };
+}
+
+function validateMemoryContent(content) {
+  if (typeof content !== "string" || content.includes("\0")) return { error: "content must be a UTF-8 string without NUL bytes" };
+  const bytes = Buffer.byteLength(content, "utf8");
+  if (bytes > MAX_MEMORY_BYTES) return { error: `memory content must be at most ${MAX_MEMORY_BYTES} bytes` };
+  const parsed = parseFrontMatter(content);
+  if (parsed.error) return parsed;
+  if (!content.slice(content.indexOf("\n---", 4) + 4).trim()) return { error: "memory content must include a non-empty body" };
+  return { bytes, values: parsed.values };
+}
+
+function validateMemoryInput(name, input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { error: "arguments must be an object" };
+  const allowed = name === "project_memory_list" ? ["repoPath"] : ["repoPath", "slug"];
+  if (["project_memory_create", "project_memory_update"].includes(name)) allowed.push("content");
+  if (["project_memory_update", "project_memory_delete"].includes(name)) allowed.push("expectedSha256");
+  if (Object.keys(input).some((key) => !allowed.includes(key))) return { error: `only ${allowed.join(", ")} arguments are supported` };
+  if (input.repoPath !== undefined && (typeof input.repoPath !== "string" || input.repoPath.includes("\0"))) {
+    return { error: "repoPath must be a path string without NUL bytes" };
+  }
+  if (name !== "project_memory_list" && (typeof input.slug !== "string" || !MEMORY_SLUG.test(input.slug))) {
+    return { error: "slug must use lowercase letters, digits, and single hyphens" };
+  }
+  if (["project_memory_create", "project_memory_update"].includes(name)) {
+    const validation = validateMemoryContent(input.content);
+    if (validation.error) return validation;
+  }
+  if (["project_memory_update", "project_memory_delete"].includes(name) &&
+      (typeof input.expectedSha256 !== "string" || !SHA256.test(input.expectedSha256))) {
+    return { error: "expectedSha256 must be the 64-character hash returned by project_memory_read or project_memory_list" };
+  }
+  return { input };
+}
+
+function execFileText(file, args, options = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(file, args, { ...options, encoding: "utf8", windowsHide: true }, (error, stdout, stderr) => {
+      if (error) {
+        error.stdout = stdout;
+        error.stderr = stderr;
+        reject(error);
+        return;
+      }
+      resolve(stdout.trim());
+    });
+  });
+}
+
+async function gitOutput(repoRoot, args) {
+  return execFileText("git", args, { cwd: repoRoot, timeout: 10_000, maxBuffer: 1024 * 1024 });
+}
+
+async function resolveMemoryRepository(input, env, cwd) {
+  const workspaceRoot = await fs.realpath(env.NB_STUDIO_MEMORY_WORKSPACE_ROOT || cwd);
+  const requestedPath = path.resolve(workspaceRoot, input.repoPath || ".");
+  if (!isWithin(workspaceRoot, requestedPath)) throw Object.assign(new Error("repoPath must stay inside NB_STUDIO_MEMORY_WORKSPACE_ROOT"), { code: "MEMORY_PATH_OUTSIDE_WORKSPACE" });
+  let repoRoot;
+  try {
+    repoRoot = await fs.realpath(await gitOutput(requestedPath, ["rev-parse", "--show-toplevel"]));
+  } catch {
+    throw Object.assign(new Error("repoPath must point inside a Git working tree"), { code: "MEMORY_NOT_A_GIT_REPOSITORY" });
+  }
+  if (!isWithin(workspaceRoot, repoRoot)) throw Object.assign(new Error("Git repository resolves outside NB_STUDIO_MEMORY_WORKSPACE_ROOT"), { code: "MEMORY_PATH_OUTSIDE_WORKSPACE" });
+  const branch = await gitOutput(repoRoot, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => "");
+  let defaultBranch = env.NB_STUDIO_MEMORY_DEFAULT_BRANCH;
+  if (!defaultBranch) {
+    const remoteHead = await gitOutput(repoRoot, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]).catch(() => "");
+    if (remoteHead.startsWith("refs/remotes/origin/")) defaultBranch = remoteHead.slice("refs/remotes/origin/".length);
+  }
+  return { workspaceRoot, repoRoot, branch, defaultBranch };
+}
+
+async function memoryDirectory(repoRoot, create = false) {
+  const studioDirectory = path.join(repoRoot, ".nb-studio");
+  const directory = path.join(studioDirectory, "memory");
+  if (create) {
+    try {
+      await fs.mkdir(studioDirectory);
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
+  }
+  for (const target of [studioDirectory]) {
+    try {
+      const info = await fs.lstat(target);
+      if (info.isSymbolicLink() || !info.isDirectory()) {
+        throw Object.assign(new Error(`${path.relative(repoRoot, target)} must be a regular directory`), { code: "MEMORY_INVALID_DIRECTORY" });
+      }
+    } catch (error) {
+      if (error.code === "ENOENT" && !create) return null;
+      throw error;
+    }
+  }
+  if (create) {
+    try {
+      await fs.mkdir(directory);
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
+  }
+  try {
+    const info = await fs.lstat(directory);
+    if (info.isSymbolicLink() || !info.isDirectory()) {
+      throw Object.assign(new Error(".nb-studio/memory must be a regular directory"), { code: "MEMORY_INVALID_DIRECTORY" });
+    }
+  } catch (error) {
+    if (error.code === "ENOENT" && !create) return null;
+    throw error;
+  }
+  const realDirectory = await fs.realpath(directory);
+  if (!isWithin(repoRoot, realDirectory)) throw Object.assign(new Error("memory directory resolves outside the repository"), { code: "MEMORY_PATH_OUTSIDE_REPOSITORY" });
+  return directory;
+}
+
+async function ensureWritableBranch(repository) {
+  if (!repository.branch) throw Object.assign(new Error("memory writes require a named Git branch; detached HEAD is not allowed"), { code: "MEMORY_DETACHED_HEAD" });
+  if (!repository.defaultBranch) {
+    throw Object.assign(new Error("cannot verify the default branch; set NB_STUDIO_MEMORY_DEFAULT_BRANCH or configure origin/HEAD"), { code: "MEMORY_DEFAULT_BRANCH_UNKNOWN" });
+  }
+  if (repository.branch === repository.defaultBranch) {
+    throw Object.assign(new Error(`memory writes are only allowed on a task or feature branch, not ${repository.defaultBranch}`), { code: "MEMORY_DEFAULT_BRANCH_PROTECTED" });
+  }
+}
+
+async function readMemoryFile(repoRoot, slug) {
+  const directory = await memoryDirectory(repoRoot);
+  if (!directory) throw Object.assign(new Error(`memory ${slug} was not found`), { code: "MEMORY_NOT_FOUND" });
+  const file = path.join(directory, `${slug}.md`);
+  let info;
+  try {
+    info = await fs.lstat(file);
+  } catch (error) {
+    if (error.code === "ENOENT") throw Object.assign(new Error(`memory ${slug} was not found`), { code: "MEMORY_NOT_FOUND" });
+    throw error;
+  }
+  if (info.isSymbolicLink() || !info.isFile()) throw Object.assign(new Error("memory entry must be a regular file"), { code: "MEMORY_INVALID_FILE" });
+  const content = await fs.readFile(file, "utf8");
+  return { file, content, sha256: sha256(content), bytes: Buffer.byteLength(content, "utf8") };
+}
+
+async function listMemoryFiles(repoRoot) {
+  const directory = await memoryDirectory(repoRoot);
+  if (!directory) return [];
+  const entries = await fs.readdir(directory, { withFileTypes: true });
+  const files = [];
+  for (const entry of entries.filter((item) => item.isFile() && item.name.endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name))) {
+    const slug = entry.name.slice(0, -3);
+    if (!MEMORY_SLUG.test(slug)) continue;
+    const memory = await readMemoryFile(repoRoot, slug);
+    files.push({ slug, path: path.posix.join(".nb-studio/memory", entry.name), sha256: memory.sha256, bytes: memory.bytes });
+  }
+  return files;
+}
+
+async function callProjectMemoryTool(name, input, env, cwd) {
+  if (!["project_memory_list", "project_memory_read", "project_memory_create", "project_memory_update", "project_memory_delete"].includes(name)) {
+    return toolError("UNKNOWN_TOOL", "unknown project memory tool");
+  }
+  const parsed = validateMemoryInput(name, input);
+  if (parsed.error) return toolError("INVALID_ARGUMENT", parsed.error);
+  try {
+    const repository = await resolveMemoryRepository(input, env, cwd);
+    return await withMemoryLock(repository.repoRoot, async () => {
+      const prefix = { repositoryRoot: repository.repoRoot, branch: repository.branch || null };
+      if (name === "project_memory_list") {
+        const memories = await listMemoryFiles(repository.repoRoot);
+        return textResult({ ok: true, ...prefix, memories, warnings: memoryWarnings(memories.length, 0) });
+      }
+      if (name === "project_memory_read") {
+        const memory = await readMemoryFile(repository.repoRoot, input.slug);
+        return textResult({ ok: true, ...prefix, path: path.posix.join(".nb-studio/memory", `${input.slug}.md`), ...memory });
+      }
+
+      await ensureWritableBranch(repository);
+      const memory = name === "project_memory_create" ? null : await readMemoryFile(repository.repoRoot, input.slug);
+      if (name === "project_memory_create" && memory === null) {
+        const current = await listMemoryFiles(repository.repoRoot);
+        if (current.length >= MAX_MEMORY_FILES) throw Object.assign(new Error(`repository already has ${MAX_MEMORY_FILES} memories`), { code: "MEMORY_LIMIT_REACHED" });
+      }
+      if (name !== "project_memory_create" && memory.sha256 !== input.expectedSha256) {
+        throw Object.assign(new Error("memory changed since it was read; read it again before updating or deleting"), { code: "MEMORY_CONTENT_CONFLICT" });
+      }
+      if (name === "project_memory_create") {
+        const directory = await memoryDirectory(repository.repoRoot, true);
+        const file = path.join(directory, `${input.slug}.md`);
+        const content = validateMemoryContent(input.content);
+        try {
+          await fs.writeFile(file, input.content, { encoding: "utf8", flag: "wx" });
+        } catch (error) {
+          if (error.code === "EEXIST") throw Object.assign(new Error(`memory ${input.slug} already exists`), { code: "MEMORY_ALREADY_EXISTS" });
+          throw error;
+        }
+        const memoryCount = (await listMemoryFiles(repository.repoRoot)).length;
+        return textResult({ ok: true, operation: "created", ...prefix, path: path.posix.join(".nb-studio/memory", `${input.slug}.md`), sha256: sha256(input.content), bytes: content.bytes, warnings: memoryWarnings(memoryCount, content.bytes) });
+      }
+      if (name === "project_memory_update") {
+        const content = validateMemoryContent(input.content);
+        const temporary = `${memory.file}.${randomUUID()}.tmp`;
+        try {
+          await fs.writeFile(temporary, input.content, { encoding: "utf8", flag: "wx" });
+          await fs.rename(temporary, memory.file);
+        } finally {
+          await fs.rm(temporary, { force: true });
+        }
+        const memoryCount = (await listMemoryFiles(repository.repoRoot)).length;
+        return textResult({ ok: true, operation: "updated", ...prefix, path: path.posix.join(".nb-studio/memory", `${input.slug}.md`), sha256: sha256(input.content), bytes: content.bytes, warnings: memoryWarnings(memoryCount, content.bytes) });
+      }
+      await fs.unlink(memory.file);
+      return textResult({ ok: true, operation: "deleted", ...prefix, path: path.posix.join(".nb-studio/memory", `${input.slug}.md`) });
+    });
+  } catch (error) {
+    return toolError(error.code || "MEMORY_OPERATION_FAILED", error instanceof Error ? error.message : String(error));
+  }
+}
+
+function memoryToolDefinitions() {
+  const repoPath = { type: "string", description: "Repository path inside NB_STUDIO_MEMORY_WORKSPACE_ROOT; defaults to the MCP process working directory." };
+  const slug = { type: "string", pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$", description: "Memory filename without .md." };
+  const hash = { type: "string", pattern: "^[a-f0-9]{64}$", description: "The sha256 returned by project_memory_read or project_memory_list, used to reject stale writes." };
+  return [
+    { name: "project_memory_list", title: "List project memories", description: "List .nb-studio/memory/*.md in the current repository worktree, including branch and content hashes.", inputSchema: { type: "object", properties: { repoPath }, additionalProperties: false }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
+    { name: "project_memory_read", title: "Read a project memory", description: "Read one memory file from the current repository worktree. Use this to read staged or unmerged task-branch memories.", inputSchema: { type: "object", properties: { repoPath, slug }, required: ["slug"], additionalProperties: false }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
+    { name: "project_memory_create", title: "Add a project memory", description: "Create one validated .nb-studio/memory/<slug>.md file in the current non-default Git branch. The file remains in the task branch for normal commit and PR review.", inputSchema: { type: "object", properties: { repoPath, slug, content: { type: "string", description: "Markdown with name, description, type, and modified YAML front matter; maximum 16 KB." } }, required: ["slug", "content"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } },
+    { name: "project_memory_update", title: "Edit a project memory", description: "Replace one memory file on the current non-default Git branch. Requires the hash returned by project_memory_read or project_memory_list, so stale edits are rejected.", inputSchema: { type: "object", properties: { repoPath, slug, expectedSha256: hash, content: { type: "string", description: "Replacement Markdown; maximum 16 KB." } }, required: ["slug", "expectedSha256", "content"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } },
+    { name: "project_memory_delete", title: "Delete a project memory", description: "Delete one memory file from the current non-default Git branch. Requires the current content hash, and the deletion remains subject to normal commit and PR review.", inputSchema: { type: "object", properties: { repoPath, slug, expectedSha256: hash }, required: ["slug", "expectedSha256"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false } },
+  ];
+}
+
+function createServer({ execFileImpl = execFile, platform = process.platform, env = process.env, cwd = process.cwd() } = {}) {
+  const server = new Server({ name: "nocobase-studio-mcp", version: "1.2.0" }, { capabilities: { tools: {} } });
   const executable = resolveExecutable(platform, env);
   let wslQueue = Promise.resolve();
 
@@ -117,10 +419,14 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
         },
         _meta: { securitySchemes: [{ type: "oauth2", scopes: [] }] },
       },
+      ...memoryToolDefinitions(),
     ],
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    if (request.params.name.startsWith("project_memory_")) {
+      return callProjectMemoryTool(request.params.name, request.params.arguments, env, cwd);
+    }
     if (request.params.name !== "run") throw new Error("Unknown tool");
     const parsed = validateCallArgs(request.params.arguments);
     if (parsed.error) return textResult({ stdout: "", stderr: parsed.error, exitCode: 2, signal: null });
