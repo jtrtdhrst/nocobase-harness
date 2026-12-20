@@ -55,7 +55,7 @@ npm test
 npm run e2e
 ```
 
-The E2E command starts this MCP over stdio and checks `nb-studio --version`, `whoami --json`, `project list --json` and `issue search --limit 1 --json`. These checks are read-only and require an authenticated `nb-studio` profile.
+The E2E command starts this MCP over stdio and checks `nb-studio --version`, `whoami --json`, `project list --json` and `issue search --limit 1 --json`. It also submits two read-only MCP calls concurrently to verify WSL launch serialization and response pairing. These checks are read-only and require an authenticated `nb-studio` profile.
 
 ## E2E status (2026-12-19)
 
@@ -63,5 +63,5 @@ The E2E command starts this MCP over stdio and checks `nb-studio --version`, `wh
 - `whoami --json` -> authenticated profile, `Super Admin`.
 - `access me --json` -> roles `contributor`, `owner`, superuser.
 - Timeout handling: `timeout: 1` returns structured JSON with `signal: "SIGTERM"`.
-- Two parallel `run` calls both return structured JSON.
+- Two parallel `run` calls both return structured JSON. The MCP queues `wsl.exe` launches because concurrent WSL startups have intermittently failed; native Linux invocations remain concurrent.
 - No mutations used during verification.

@@ -92,6 +92,7 @@ function textResult(value) {
 function createServer({ execFileImpl = execFile, platform = process.platform, env = process.env } = {}) {
   const server = new Server({ name: "nocobase-studio-mcp", version: "1.1.0" }, { capabilities: { tools: {} } });
   const executable = resolveExecutable(platform, env);
+  let wslQueue = Promise.resolve();
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
@@ -124,7 +125,7 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
     const parsed = validateCallArgs(request.params.arguments);
     if (parsed.error) return textResult({ stdout: "", stderr: parsed.error, exitCode: 2, signal: null });
 
-    return await new Promise((resolve) => {
+    const invoke = () => new Promise((resolve) => {
       try {
         execFileImpl(
           executable.file,
@@ -159,6 +160,14 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
         );
       }
     });
+
+    if (platform !== "win32") return invoke();
+
+    // WSL startup is unreliable when several wsl.exe processes enter at once.
+    // Keep requests concurrent at the MCP boundary, but run their CLI processes one at a time.
+    const result = wslQueue.then(invoke, invoke);
+    wslQueue = result.then(() => undefined, () => undefined);
+    return result;
   });
 
   return server;

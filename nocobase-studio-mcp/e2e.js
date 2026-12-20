@@ -38,7 +38,18 @@ async function main() {
       decodeToolResult(await client.callTool({ name: "run", arguments: { args } }), command);
       console.log(`PASS ${command}`);
     }
-    console.log(`E2E PASS — ${tools.length} MCP tool, ${commands.length} read-only CLI commands`);
+    const parallelCommands = [
+      ["whoami", "--json"],
+      ["issue", "search", "--limit", "1", "--json"],
+    ];
+    const parallelResults = await Promise.all(
+      parallelCommands.map((args) => client.callTool({ name: "run", arguments: { args } })),
+    );
+    parallelResults.forEach((result, index) => {
+      decodeToolResult(result, `parallel ${parallelCommands[index].join(" ")}`);
+    });
+    console.log(`PASS ${parallelCommands.length} concurrent read-only CLI requests`);
+    console.log(`E2E PASS — ${tools.length} MCP tool, ${commands.length + parallelCommands.length} read-only CLI requests`);
   } finally {
     await client.close();
   }
