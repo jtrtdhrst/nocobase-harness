@@ -7,6 +7,6 @@
     "start": "coolify-mcp"
   },
   "dependencies": {
-    "@masonator/coolify-mcp": "^3.10.1"
+    "@masonator/coolify-mcp": "3.10.2"
   }
 }

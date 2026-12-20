@@ -35,10 +35,10 @@ Each MCP server used with this harness has its own directory, with configuration
 
 | Directory | Server | Transport |
 | --- | --- | --- |
-| `nocobase-studio-mcp/` | NocoBase Studio CLI bridge (`nb-studio` via WSL) | stdio |
+| `nocobase-studio-mcp/` | NocoBase Studio CLI bridge (`nb-studio` via WSL), with separate read-only CLI docs | stdio |
 | `coolify-mcp/` | Coolify infrastructure API | stdio |
 | `github-mcp/` | GitHub platform | remote HTTP (Cloudflare Access) |
-| `ubuntu-mcp/` | Ubuntu root shell (WSL) | stdio |
+| `ubuntu-mcp/` | Ubuntu root shell (WSL), with a read-only host preflight | stdio |
 
 See each directory's `README.md` for its endpoint, tools and verification steps. The Node-based servers are self-contained: run `npm install` and `npm start` inside the directory.
 
@@ -61,7 +61,7 @@ npm run build
 npm run e2e:http      # starts a stub NocoBase + the harness, drives it through a real MCP client
 ```
 
-For the NocoBase Studio CLI bridge, run `npm ci`, `npm test` and `npm run e2e` inside `nocobase-studio-mcp/`. The E2E uses read-only CLI commands through the real stdio MCP transport. CI also builds the root Dockerfile used by Coolify, validates the GitHub MCP Compose file, installs the Coolify MCP package, and runs the Ubuntu MCP bridge tests.
+For the NocoBase Studio CLI bridge, run `npm ci`, `npm test` and `npm run e2e` inside `nocobase-studio-mcp/`. Its `docs` tool reads the NocoBase-published CLI reference without mutation; `run` remains the general command tool. The E2E uses read-only CLI commands through the real stdio MCP transport. CI also builds the root Dockerfile used by Coolify, validates the GitHub MCP Compose file, installs the pinned Coolify MCP package, and runs the Ubuntu MCP bridge tests, including the read-only WSL preflight.
 
 `npm run e2e:browser` runs the Playwright request specs against `NOCOBASE_URL` (default `http://nocobase-v3-beta.localhost`).
 
