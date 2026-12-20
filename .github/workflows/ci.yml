@@ -20,9 +20,25 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run e2e:http
+      - name: Build Coolify harness image
+        run: docker build --tag nocobase-harness:ci .
+      - name: Validate GitHub MCP Compose configuration
+        working-directory: github-mcp
+        env:
+          GITHUB_PERSONAL_ACCESS_TOKEN: ci-placeholder
+        run: docker compose -f docker-compose.yaml config --quiet
+      - name: Install Coolify MCP package
+        run: npm ci
+        working-directory: coolify-mcp
       - name: Install Studio MCP dependencies
         run: npm ci
         working-directory: nocobase-studio-mcp
       - name: Test Studio MCP
         run: npm test
         working-directory: nocobase-studio-mcp
+      - name: Install Ubuntu MCP dependencies
+        run: npm ci
+        working-directory: ubuntu-mcp
+      - name: Test Ubuntu MCP
+        run: npm test
+        working-directory: ubuntu-mcp
