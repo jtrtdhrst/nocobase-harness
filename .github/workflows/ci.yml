@@ -52,8 +52,23 @@ jobs:
         env:
           GITHUB_PERSONAL_ACCESS_TOKEN: ci-placeholder
         run: docker compose -f docker-compose.yaml config --quiet
+      - name: Start GitHub MCP server for catalog E2E
+        run: |
+          docker run --detach --rm --name github-mcp-catalog-e2e \
+            -p 127.0.0.1:8082:8082 \
+            -e GITHUB_PERSONAL_ACCESS_TOKEN=ci-placeholder \
+            -e GITHUB_TOOLSETS=all \
+            ghcr.io/github/github-mcp-server:v2.4.1 http --port 8082 --listen-host 0.0.0.0
+      - name: Test GitHub MCP tool catalog
+        run: node github-mcp/e2e-http.js
+      - name: Stop GitHub MCP E2E server
+        if: always()
+        run: docker rm -f github-mcp-catalog-e2e || true
       - name: Install Coolify MCP package
         run: npm ci
+        working-directory: coolify-mcp
+      - name: Test Coolify MCP tool catalog
+        run: npm test
         working-directory: coolify-mcp
       - name: Install Studio MCP dependencies
         run: npm ci
