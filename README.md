@@ -18,7 +18,7 @@ MCP server and end-to-end harness for the NocoBase v3 application. The root Dock
 
 Coolify injects `SOURCE_COMMIT` into the runtime container, so `/healthz` identifies exactly which `main` commit is live. The `E2E live` workflow waits for that commit and only then probes the MCP tools; a deployment that never reaches the merged commit fails the workflow.
 
-Coolify container hostnames include a deploy timestamp and change on every redeploy. Set the NocoBase application's custom network alias (`nocobase-v3-beta` in Coolify) and point the harness `NOCOBASE_URL` at `http://nocobase-v3-beta:13000` so the app-to-app URL survives NocoBase redeploys.
+Coolify container hostnames include a deploy timestamp and change on every redeploy. Never point `NOCOBASE_URL` at a generated container hostname; use a stable URL instead: the NocoBase application's custom network alias (`http://nocobase-v3-beta:13000` with alias `nocobase-v3-beta` in Coolify) or the stable Cloudflare hostname `https://nocobase-git-hooks.kompaszbiorek.pl`. Both survive NocoBase redeploys.
 
 ## MCP tools
 
