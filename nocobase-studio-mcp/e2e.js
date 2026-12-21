@@ -211,21 +211,26 @@ async function main() {
       assert.equal(overview.checks.length, 6);
       console.log("PASS studio_overview identity/projects/issues/agents/runtimes/project-manager");
     }
-    let crmProjectId;
+    const e2eProjectName = process.env.NB_STUDIO_E2E_PROJECT_NAME || "Legal AI First";
+    let e2eProjectId;
+    let availableProjectNames = [];
     for (const args of commands) {
       const command = args.join(" ");
       const payload = decodeToolResult(await client.callTool({ name: "run", arguments: { args } }), command);
       if (args[0] === "project" && args[1] === "list") {
         const projects = JSON.parse(payload.stdout).result?.data || [];
-        crmProjectId = projects.find((project) => project.name === "NocoBase CRM")?.id;
+        availableProjectNames = projects.map((project) => project.name).filter(Boolean);
+        e2eProjectId = projects.find((project) => project.name === e2eProjectName)?.id;
       }
       console.log(`PASS ${command}`);
     }
     if (process.env.NB_STUDIO_E2E_MEMORY_ONLY === "1") console.log("SKIP live nb-studio CLI checks (memory-only mode)");
     await exerciseMemoryCrud(client, workspaceRoot);
     if (commands.length) {
-      if (!crmProjectId) throw new Error("NocoBase CRM project was not found by project list");
-      await exerciseKnowledgeCrud(client, crmProjectId);
+      if (!e2eProjectId) {
+        throw new Error(`Studio project "${e2eProjectName}" was not found; available projects: ${availableProjectNames.join(", ") || "none"}`);
+      }
+      await exerciseKnowledgeCrud(client, e2eProjectId);
     }
     const parallelCommands = process.env.NB_STUDIO_E2E_MEMORY_ONLY === "1" ? [] : [
       ["whoami", "--json"],
