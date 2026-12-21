@@ -53,16 +53,28 @@ The executable path can be overridden with `NB_STUDIO_BIN` on Linux. On Windows,
 
 ## Configuration
 
-Registered in the OpenCode config (`opencode.jsonc`) as:
+OpenCode v2 reads local MCP servers from `mcp.servers`. Add this entry to each runtime profile that should use the bridge:
 
-```json
+```jsonc
 {
-  "nocobase-studio-mcp": {
-    "type": "local",
-    "command": ["node", "<path>\\nocobase-studio-mcp\\server.js"]
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "nocobase-studio": {
+        "type": "local",
+        "command": ["node", "/absolute/path/nocobase-studio-mcp/server.js"],
+        "codemode": false
+      }
+    }
   }
 }
 ```
+
+Use the actual path to this repository's `nocobase-studio-mcp/server.js`. For OpenCode inside WSL/Linux, use its Linux path; for Windows OpenCode, use a Windows path.
+
+Set `codemode` to `false` so OpenCode exposes the MCP tools directly. OpenCode otherwise enables Code Mode by default. This server registers **12 MCP tools**: `run`, five project memory tools, and six Knowledge tools. The `run` tool can invoke the much larger `nb-studio` command catalog, but CLI commands are not separate MCP tools.
+
+The ChatGPT NocoBase connector is separate from this local OpenCode MCP. It can expose one `nocobase_run` wrapper and does not read this OpenCode configuration. In each target OpenCode profile, verify `opencode mcp list` reports `nocobase-studio connected`, then run the E2E below to check the actual `tools/list` response and live NocoBase operations.
 
 ## Build and run
 
