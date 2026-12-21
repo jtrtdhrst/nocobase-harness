@@ -9,6 +9,7 @@ ENV NODE_ENV=production \
     PORT=8000
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json package-lock.json http-server.mjs ./
+RUN apk add --no-cache curl
 EXPOSE 8000
 USER node
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=5 \
