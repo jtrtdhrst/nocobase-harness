@@ -20,6 +20,19 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run e2e:http
+      - name: Verify live E2E fails closed without a production URL
+        shell: bash
+        run: |
+          set +e
+          output="$(env -u HARNESS_URL -u NOCOBASE_URL E2E_REQUIRE_LIVE=1 npm run e2e:live 2>&1)"
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+          if [ "$status" -eq 0 ] || ! grep -Fq "E2E_REQUIRE_LIVE=1 requires HARNESS_URL" <<< "$output"; then
+            echo "Live E2E did not reject a missing deployment URL."
+            exit 1
+          fi
+          echo "PASS: live E2E refuses the local stub when HARNESS_URL is missing"
       - name: Build Coolify harness image
         run: docker build --tag nocobase-harness:ci .
       - name: Validate GitHub MCP Compose configuration

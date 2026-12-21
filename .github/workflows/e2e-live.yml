@@ -21,3 +21,4 @@ jobs:
           NOCOBASE_BASE_PATH: ${{ vars.NOCOBASE_BASE_PATH }}
           E2E_SCENARIO: ${{ vars.E2E_SCENARIO }}
           HARNESS_TOKEN: ${{ secrets.HARNESS_TOKEN }}
+          E2E_REQUIRE_LIVE: "1"
