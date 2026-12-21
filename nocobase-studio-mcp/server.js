@@ -8,6 +8,7 @@ const { createHash, randomUUID } = require("node:crypto");
 
 const DEFAULT_NB_STUDIO_PATH = "/home/milos/.local/bin/nb-studio";
 const DEFAULT_TIMEOUT_MS = 60_000;
+const OVERVIEW_COMMAND_TIMEOUT_MS = 10_000;
 const MAX_TIMEOUT_MS = 300_000;
 const MAX_ARGS = 128;
 const MAX_ARG_LENGTH = 8_192;
@@ -496,6 +497,79 @@ function knowledgeToolDefinitions() {
   ];
 }
 
+function validateStudioDocsInput(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { error: "arguments must be an object" };
+  if (Object.keys(input).some((key) => key !== "topic")) return { error: "only topic is supported" };
+  if (input.topic === undefined) return { topic: [] };
+  if (!Array.isArray(input.topic) || input.topic.length > 8 || input.topic.some((part) =>
+    typeof part !== "string" || part.length > 128 || !/^[a-z0-9][a-z0-9-]*$/i.test(part))) {
+    return { error: "topic must be an array of at most 8 command words using letters, digits and hyphens" };
+  }
+  return { topic: input.topic };
+}
+
+function studioToolDefinitions() {
+  return [
+    {
+      name: "studio_docs",
+      title: "Discover Studio CLI commands",
+      description: "Read the command and argument documentation published by the connected NocoBase Studio. Use this before calling an unfamiliar command with run; pass topic as command words, for example [\"issue\", \"update\"].",
+      inputSchema: {
+        type: "object",
+        properties: { topic: { type: "array", items: { type: "string", minLength: 1, maxLength: 128 }, maxItems: 8, description: "Optional nb-studio docs topic, such as [\"issue\", \"update\"]." } },
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    {
+      name: "studio_overview",
+      title: "Read Studio operations overview",
+      description: "Read identity, projects, five recent issues, agents, runtimes and project-manager routing in one call. Each section preserves its own CLI error so a partial Studio outage does not hide other results. This tool does not change settings or issue state.",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+  ];
+}
+
+async function studioOverview(runCli) {
+  const commands = [
+    ["identity", ["whoami", "--json"]],
+    ["projects", ["project", "list", "--json"]],
+    ["recent_issues", ["issue", "search", "--limit", "5", "--json"]],
+    ["agents", ["agent", "list", "--json"]],
+    ["runtimes", ["runtime", "list", "--json"]],
+    ["project_manager", ["project-manager", "get", "--json"]],
+  ];
+  const checks = [];
+  for (const [name, args] of commands) {
+    const result = await runCli(args, OVERVIEW_COMMAND_TIMEOUT_MS);
+    let processResult;
+    try {
+      processResult = JSON.parse(result.content?.find((item) => item.type === "text")?.text || "{}");
+    } catch {
+      processResult = { stdout: "", stderr: "MCP returned an invalid process result", exitCode: 1, signal: null };
+    }
+    let response;
+    try {
+      response = JSON.parse(processResult.stdout || "");
+    } catch {
+      response = undefined;
+    }
+      const commandOk = processResult.exitCode === 0 && response !== null && typeof response === "object" && response?.ok === true;
+    checks.push({
+      name,
+      args,
+      ok: commandOk,
+      exitCode: processResult.exitCode,
+      signal: processResult.signal || null,
+      ...(processResult.timedOut ? { timedOut: true } : {}),
+      ...(processResult.stderr ? { stderr: processResult.stderr } : {}),
+      ...(response === undefined ? { stdout: processResult.stdout || "" } : { response }),
+    });
+  }
+  return textResult({ ok: checks.every((check) => check.ok), checks });
+}
+
 function createServer({ execFileImpl = execFile, platform = process.platform, env = process.env, cwd = process.cwd() } = {}) {
   const server = new Server({ name: "nocobase-studio-mcp", version: "1.3.0" }, { capabilities: { tools: {} } });
   const executable = resolveExecutable(platform, env);
@@ -556,12 +630,25 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
         },
         _meta: { securitySchemes: [{ type: "oauth2", scopes: [] }] },
       },
+      ...studioToolDefinitions(),
       ...memoryToolDefinitions(),
       ...knowledgeToolDefinitions(),
     ],
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    if (request.params.name === "studio_docs") {
+      const parsed = validateStudioDocsInput(request.params.arguments);
+      if (parsed.error) return toolError("INVALID_ARGUMENT", parsed.error);
+      return runCli(["docs", ...parsed.topic, "--json"], DEFAULT_TIMEOUT_MS);
+    }
+    if (request.params.name === "studio_overview") {
+      const input = request.params.arguments || {};
+      if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length) {
+        return toolError("INVALID_ARGUMENT", "studio_overview does not accept arguments");
+      }
+      return studioOverview(runCli);
+    }
     if (request.params.name.startsWith("project_memory_")) {
       return callProjectMemoryTool(request.params.name, request.params.arguments, env, cwd);
     }

@@ -12,7 +12,17 @@ function decodeToolResult(result, command) {
   if (!entry?.text) throw new Error(`${command}: MCP returned no text content`);
   const payload = JSON.parse(entry.text);
   if (payload.exitCode !== 0) {
-    throw new Error(`${command}: exit ${payload.exitCode}${payload.stderr ? `: ${payload.stderr}` : ""}`);
+    let cliFailure = "";
+    try {
+      const envelope = JSON.parse(payload.stdout);
+      if (!envelope.ok && envelope.error?.message) {
+        cliFailure = [envelope.error.code, envelope.error.message].filter(Boolean).join(": ");
+      }
+    } catch {
+      // The command may fail before nb-studio returns its JSON envelope.
+    }
+    const details = [cliFailure, payload.stderr?.trim()].filter(Boolean).join(" | ");
+    throw new Error(`${command}: exit ${payload.exitCode}${details ? `: ${details}` : ""}`);
   }
   return payload;
 }
@@ -166,6 +176,8 @@ async function main() {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((tool) => tool.name), [
       "run",
+      "studio_docs",
+      "studio_overview",
       "project_memory_list",
       "project_memory_read",
       "project_memory_create",
@@ -186,6 +198,19 @@ async function main() {
       ["project", "list", "--json"],
       ["issue", "search", "--limit", "1", "--json"],
     ];
+    if (commands.length) {
+      const docs = decodeToolResult(await client.callTool({
+        name: "studio_docs",
+        arguments: { topic: ["issue"] },
+      }), "studio_docs issue");
+      assert.ok(docs.stdout.length > 0, "Studio must return issue command documentation");
+      console.log("PASS studio_docs issue");
+
+      const overview = decodeMemoryResult(await client.callTool({ name: "studio_overview", arguments: {} }), "studio_overview");
+      assert.equal(overview.ok, true, JSON.stringify(overview.checks));
+      assert.equal(overview.checks.length, 6);
+      console.log("PASS studio_overview identity/projects/issues/agents/runtimes/project-manager");
+    }
     let crmProjectId;
     for (const args of commands) {
       const command = args.join(" ");
