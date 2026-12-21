@@ -1,13 +1,18 @@
+
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { Server as ProtocolServer } from "@modelcontextprotocol/sdk/server/index.js";
 import type { HarnessConfig } from "./config.js";
+import type { McpGateway } from "./mcp-gateway.js";
 import { createMcpServer } from "./server.js";
 
 interface Session {
-  server: McpServer;
+  server: McpServer | ProtocolServer;
   transport: StreamableHTTPServerTransport;
+  profile?: string;
+  path: string;
 }
 
 async function readBody(request: IncomingMessage): Promise<unknown | undefined> {
@@ -25,21 +30,28 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
   response.end(JSON.stringify(body));
 }
 
-export function createHttpServer(config: HarnessConfig): Server {
+export function createHttpServer(config: HarnessConfig, gateway?: McpGateway): Server {
   const sessions = new Map<string, Session>();
 
   return createServer(async (request, response) => {
     const path = new URL(request.url ?? "/", "http://localhost").pathname;
 
     if (path === "/healthz") {
-      sendJson(response, 200, { ok: true, service: "nocobase-harness", transport: "http" });
+      const health = { ok: true, service: "nocobase-harness", transport: "http" };
+      sendJson(response, 200, gateway ? { ...health, gateway: gateway.status() } : health);
       return;
     }
-    if (path !== config.mcpPath) {
+    const isGateway = Boolean(gateway && path === gateway.path);
+    if (path !== config.mcpPath && !isGateway) {
       sendJson(response, 404, { error: "Not found" });
       return;
     }
-    if (config.token && request.headers.authorization !== `Bearer ${config.token}`) {
+    const profile = isGateway ? gateway?.authenticate(request.headers.authorization) : undefined;
+    if (isGateway && !profile) {
+      sendJson(response, 401, { error: "Missing or invalid bearer token" });
+      return;
+    }
+    if (!isGateway && config.token && request.headers.authorization !== "Bearer " + config.token) {
       sendJson(response, 401, { error: "Missing or invalid bearer token" });
       return;
     }
@@ -48,10 +60,14 @@ export function createHttpServer(config: HarnessConfig): Server {
       const body = await readBody(request);
       const header = request.headers["mcp-session-id"];
       const sessionId = Array.isArray(header) ? header[0] : header;
-      if (sessionId) {
-        const session = sessions.get(sessionId);
-        if (!session) {
-          sendJson(response, 404, { error: "Unknown MCP session" });
+      const session = sessionId ? sessions.get(sessionId) : undefined;
+      if (sessionId && !session) {
+        sendJson(response, 404, { error: "Unknown MCP session" });
+        return;
+      }
+      if (session) {
+        if (session.profile !== profile || session.path !== path) {
+          sendJson(response, 403, { error: "MCP session is bound to another gateway profile" });
           return;
         }
         await session.transport.handleRequest(request, response, body);
@@ -62,16 +78,16 @@ export function createHttpServer(config: HarnessConfig): Server {
         return;
       }
 
+      const server = isGateway ? gateway!.createServer(profile!) : createMcpServer(config);
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
         onsessioninitialized: (id) => {
-          sessions.set(id, { server, transport });
+          sessions.set(id, { server, transport, profile, path });
         },
         onsessionclosed: (id) => {
           sessions.delete(id);
         },
       });
-      const server = createMcpServer(config);
       await server.connect(transport);
       await transport.handleRequest(request, response, body);
     } catch (error) {
