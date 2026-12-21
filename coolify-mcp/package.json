@@ -5,9 +5,10 @@
   "description": "stdio MCP server for the Coolify API, backed by @masonator/coolify-mcp",
   "scripts": {
     "start": "coolify-mcp",
-    "test": "node test-tools.js"
+    "test": "node test-tools.js && node test-http.js"
   },
   "dependencies": {
-    "@masonator/coolify-mcp": "3.10.2"
+    "@masonator/coolify-mcp": "3.10.2",
+    "supergateway": "4.5.0"
   }
 }
