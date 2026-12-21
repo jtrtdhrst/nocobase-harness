@@ -33,6 +33,18 @@ jobs:
             exit 1
           fi
           echo "PASS: live E2E refuses the local stub when HARNESS_URL is missing"
+          for invalid_url in "https://127.0.0.2/mcp" "https://service.localhost/mcp"; do
+            set +e
+            output="$(env -u NOCOBASE_URL E2E_REQUIRE_LIVE=1 HARNESS_URL="$invalid_url" npm run e2e:live 2>&1)"
+            status=$?
+            set -e
+            printf '%s\n' "$output"
+            if [ "$status" -eq 0 ] || ! grep -Fq "HARNESS_URL must point to a deployed host" <<< "$output"; then
+              echo "Live E2E accepted a loopback URL: $invalid_url"
+              exit 1
+            fi
+          done
+          echo "PASS: live E2E rejects loopback IPv4 and localhost subdomains"
       - name: Build Coolify harness image
         run: docker build --tag nocobase-harness:ci .
       - name: Validate GitHub MCP Compose configuration

@@ -1,4 +1,4 @@
-import { type AddressInfo } from "node:net";
+import { isIP, type AddressInfo } from "node:net";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { loadConfig } from "../src/config.js";
@@ -60,7 +60,17 @@ async function main(): Promise<void> {
     if (!["http:", "https:"].includes(parsedLiveUrl.protocol)) {
       throw new Error("HARNESS_URL must use HTTP or HTTPS when E2E_REQUIRE_LIVE=1.");
     }
-    if (["localhost", "127.0.0.1", "[::1]"].includes(parsedLiveUrl.hostname)) {
+    const hostname = parsedLiveUrl.hostname.toLowerCase().replace(/\.$/, "");
+    const ip = hostname.startsWith("[") && hostname.endsWith("]")
+      ? hostname.slice(1, -1)
+      : hostname;
+    const isLoopback =
+      hostname === "localhost" ||
+      hostname.endsWith(".localhost") ||
+      (isIP(ip) === 4 && ip.startsWith("127.")) ||
+      ip === "0.0.0.0" ||
+      (isIP(ip) === 6 && (ip === "::1" || ip === "::"));
+    if (isLoopback) {
       throw new Error("HARNESS_URL must point to a deployed host when E2E_REQUIRE_LIVE=1.");
     }
   }
