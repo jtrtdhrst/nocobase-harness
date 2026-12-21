@@ -1,8 +1,8 @@
 # nocobase-harness
 
-MCP server and end-to-end harness for the NocoBase v3 application. The root Dockerfile builds the HTTP harness image from `main`; production deployment depends on a separately configured Coolify application and deployment trigger.
+MCP server and end-to-end harness for the NocoBase v3 application. The root Dockerfile builds the HTTP harness image from `main`; the Coolify application `nocobase-harness` builds and deploys every merge to `main` through its GitHub webhook, and the `E2E live` workflow validates the deployed commit automatically.
 
-## Intended deployment contract
+## Deployment contract
 
 | Item | Value |
 | --- | --- |
@@ -12,10 +12,11 @@ MCP server and end-to-end harness for the NocoBase v3 application. The root Dock
 | Dockerfile | `/Dockerfile` |
 | Container port | `3000` |
 | MCP endpoint | `/mcp` (Streamable HTTP) |
-| Health endpoint | `/healthz` |
+| Health endpoint | `/healthz` (reports the deployed `commit` from `SOURCE_COMMIT`) |
 | Process | `node dist/index.js` |
+| Public endpoint | `https://nocobase-harness.kompaszbiorek.pl/mcp` (Cloudflare tunnel to Coolify Traefik) |
 
-This table describes the expected Coolify build configuration. A green CI Docker build alone does not publish to production; a matching Coolify application and a working webhook or deploy trigger must be verified separately.
+Coolify injects `SOURCE_COMMIT` into the runtime container, so `/healthz` identifies exactly which `main` commit is live. The `E2E live` workflow waits for that commit and only then probes the MCP tools; a deployment that never reaches the merged commit fails the workflow.
 
 ## MCP tools
 
@@ -67,24 +68,24 @@ npm run e2e:http      # starts a stub NocoBase + the harness, drives it through 
 
 `npm test` also checks bearer-token enforcement, malformed JSON, stale MCP sessions, cached sign-in and the request timeout while authentication is in flight. The Studio and Ubuntu MCP tests exercise argument rejection, process failures, non-zero exit codes, partial output and timeout status (`timedOut: true`, exit code `124`) without running mutations against a real system.
 
-For the NocoBase Studio CLI bridge, run `npm ci`, `npm test` and `npm run e2e` inside `nocobase-studio-mcp/`. The E2E uses read-only CLI commands through the real stdio MCP transport. CI also builds the root Dockerfile used by Coolify, validates the GitHub MCP Compose file, installs the Coolify MCP package, and runs the Ubuntu MCP bridge tests.
+For the NocoBase Studio CLI bridge, run `npm ci`, `npm test` and `npm run e2e` inside `nocobase-studio-mcp/`. CI runs the Studio MCP unit tests plus its E2E with `NB_STUDIO_E2E_MEMORY_ONLY=1` (temporary git repository, no live NocoBase mutation). CI also builds the root Dockerfile used by Coolify, validates and catalog-tests the GitHub MCP Compose file, runs the Coolify MCP catalog test, and runs the Ubuntu MCP bridge tests including the read-only `inspect_environment` tool.
 
 `npm run e2e:browser` runs the Playwright request specs against `NOCOBASE_URL` (default `http://nocobase-v3-beta.localhost`).
 
 For the deployed app:
 
 ```powershell
-$env:HARNESS_URL = 'https://nocobase-harness.46.205.204.6.sslip.io/mcp'
-$env:NOCOBASE_URL = 'http://127.0.0.1'   # replace with a URL reachable from the probe
+$env:HARNESS_URL = 'https://nocobase-harness.kompaszbiorek.pl/mcp'
 $env:E2E_SCENARIO = 'health'             # add NOCOBASE_API_KEY to enable the full suite
+$env:E2E_REQUIRE_LIVE = '1'              # refuse the local stub and loopback URLs
 npm run e2e:live
 ```
 
-`E2E_SCENARIO` limits the probe to one scenario. Without it the probe runs all scenarios; the `api-document` and `users` scenarios need a valid `NOCOBASE_API_KEY` or NocoBase credentials. The `e2e-live` workflow sets `E2E_REQUIRE_LIVE=1` and fails if `HARNESS_URL` is empty, invalid or loopback, so it cannot silently pass using the local stub.
+`E2E_SCENARIO` limits the probe to one scenario. Without it the probe runs all scenarios; the `api-document` and `users` scenarios need a valid `NOCOBASE_API_KEY` or NocoBase credentials. The `e2e-live` workflow sets `E2E_REQUIRE_LIVE=1` and fails if `HARNESS_URL` is empty, invalid or loopback, so it cannot silently pass using the local stub. It runs automatically on every push to `main` and also on manual dispatch. On push, it sets `E2E_EXPECT_COMMIT` to the pushed SHA: the script polls `${origin}/healthz` until the reported `commit` matches, then drives the deployed MCP endpoint (tool list, health, API request, scenario run). The `HARNESS_URL` repository variable must point at the deployed `/mcp` URL; `E2E_SCENARIO=health` keeps the unauthenticated probe deterministic.
 
 ## GitHub and Coolify
 
-Every change lands on `main` before a production deployment: branch, commit, push, pull request, merge. CI runs on pushes and builds the Docker image, but it does not deploy. A new version reaches production only when a Coolify application points to this repository and `main`, and a valid push webhook or deploy trigger is configured. Do not change the deployment ref to a feature branch.
+Every change lands on `main` before a production deployment: branch, commit, push, pull request, merge. CI runs on pushes and pull requests, validates the Docker build and all MCP catalogs; CI itself does not deploy. A merge to `main` triggers the Coolify application `nocobase-harness` through the repository webhook; Coolify builds the Dockerfile, starts a new container and exposes it through Traefik. The `E2E live` workflow starts on the same push, waits for `/healthz` to report the merged commit SHA and then verifies the deployed MCP endpoint. A failed Coolify build or a deployment that stalls on an older commit fails the live workflow.
 
 `main` is protected by the `main-production` ruleset: pull request required, the `verify` status check must pass, no approvals are required (the PR author may merge right after CI), force-pushes and branch deletion are blocked. The GitHub hook secret must match the Coolify app's manual GitHub webhook secret; on mismatch deliveries fail with HTTP 401 and the deployment is silently skipped.
 

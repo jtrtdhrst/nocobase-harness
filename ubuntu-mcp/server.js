@@ -7,6 +7,16 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_TIMEOUT_MS = 300_000;
 const MAX_COMMAND_LENGTH = 8_192;
 const MAX_BUFFER = 1024 * 1024;
+const INSPECT_TIMEOUT_MS = 15_000;
+const ENV_DIAGNOSTICS_COMMAND = [
+  "printf 'USER='; id -un",
+  "printf 'UID='; id -u",
+  "printf 'WORKING_DIRECTORY='; pwd",
+  "printf 'KERNEL='; uname -srmo",
+  "printf 'OS='; . /etc/os-release && printf '%s %s\\n' \"$NAME\" \"$VERSION_ID\"",
+  "printf 'ROOT_FILESYSTEM='; df -hP / | tail -n 1",
+  "if command -v docker >/dev/null 2>&1; then printf 'DOCKER_CLI='; docker --version; if docker info --format 'DOCKER_SERVER={{.ServerVersion}}' 2>/dev/null; then :; else printf 'DOCKER_SERVER=unavailable\\n'; fi; else printf 'DOCKER_CLI=not-installed\\n'; fi",
+].join("; ");
 
 function resolveExecutable(env = process.env) {
   return {
@@ -35,6 +45,55 @@ function validateCallArgs(input) {
     return { error: "timeout must be an integer from 1 to 300000 milliseconds" };
   }
   return { command: input.command, timeout };
+}
+
+function validateNoArgs(input) {
+  if (input === undefined || input === null) return { ok: true };
+  if (typeof input !== "object" || Array.isArray(input)) {
+    return { error: "inspect_environment does not accept arguments" };
+  }
+  if (Object.keys(input).length > 0) {
+    return { error: "inspect_environment does not accept arguments" };
+  }
+  return { ok: true };
+}
+
+function runCommand(execFileImpl, executable, command, timeout) {
+  return new Promise((resolve) => {
+    try {
+      execFileImpl(
+        executable.file,
+        [...executable.prefixArgs, command],
+        { timeout, maxBuffer: MAX_BUFFER, windowsHide: true, encoding: "buffer" },
+        (error, stdout, stderr) => {
+          const timedOut = Boolean(error && isTimedOut(error));
+          const result = {
+            stdout: decodeProcessOutput(stdout),
+            stderr: decodeProcessOutput(stderr),
+            exitCode: error ? normalizeExitCode(error) : 0,
+            signal: error?.signal || null,
+          };
+          if (timedOut) {
+            result.timedOut = true;
+            if (!result.stderr) {
+              result.stderr = `Command timed out after ${timeout} ms${error.signal ? ` (${error.signal})` : ""}`;
+            }
+          }
+          if (error && !result.stderr) result.stderr = error instanceof Error ? error.message : String(error);
+          resolve(textResult(result));
+        },
+      );
+    } catch (error) {
+      resolve(
+        textResult({
+          stdout: "",
+          stderr: error instanceof Error ? error.message : String(error),
+          exitCode: 1,
+          signal: null,
+        }),
+      );
+    }
+  });
 }
 
 function hasUtf16LePattern(bytes) {
@@ -88,15 +147,30 @@ function textResult(value) {
 }
 
 function createServer({ execFileImpl = execFile, env = process.env } = {}) {
-  const server = new Server({ name: "ubuntu-root-mcp", version: "1.0.0" }, { capabilities: { tools: {} } });
+  const server = new Server({ name: "ubuntu-root-mcp", version: "1.1.0" }, { capabilities: { tools: {} } });
   const executable = resolveExecutable(env);
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
       {
+        name: "inspect_environment",
+        title: "Inspect Ubuntu host",
+        description: "Run a fixed read-only preflight on the Ubuntu WSL host. Reports user/uid, working directory, OS/kernel, root filesystem space, and Docker CLI/daemon availability. It does not read arbitrary environment variables or file contents.",
+        inputSchema: { type: "object", properties: {}, required: [], additionalProperties: false },
+        annotations: {
+          readOnlyHint: true,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: true,
+        },
+        _meta: {
+          securitySchemes: [{ type: "oauth2", scopes: [] }],
+        },
+      },
+      {
         name: "run_command",
         title: "Run shell command as root",
-        description: "Execute a shell command as root on Ubuntu via WSL and return stdout, stderr, exit code, and signal.",
+        description: "Execute a shell command as root on Ubuntu via WSL and return stdout, stderr, exit code, and signal. Use inspect_environment for a safe host preflight; this tool can modify files, services, and deployments. Quote paths and variable values for bash, and set a timeout appropriate to the command.",
         inputSchema: {
           type: "object",
           properties: {
@@ -120,45 +194,15 @@ function createServer({ execFileImpl = execFile, env = process.env } = {}) {
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    if (request.params.name === "inspect_environment") {
+      const parsed = validateNoArgs(request.params.arguments);
+      if (parsed.error) return textResult({ stdout: "", stderr: parsed.error, exitCode: 2, signal: null });
+      return runCommand(execFileImpl, executable, ENV_DIAGNOSTICS_COMMAND, INSPECT_TIMEOUT_MS);
+    }
     if (request.params.name !== "run_command") throw new Error("Unknown tool");
     const parsed = validateCallArgs(request.params.arguments);
     if (parsed.error) return textResult({ stdout: "", stderr: parsed.error, exitCode: 2, signal: null });
-
-    return await new Promise((resolve) => {
-      try {
-        execFileImpl(
-          executable.file,
-          [...executable.prefixArgs, parsed.command],
-          { timeout: parsed.timeout, maxBuffer: MAX_BUFFER, windowsHide: true, encoding: "buffer" },
-          (error, stdout, stderr) => {
-            const timedOut = Boolean(error && isTimedOut(error));
-            const result = {
-              stdout: decodeProcessOutput(stdout),
-              stderr: decodeProcessOutput(stderr),
-              exitCode: error ? normalizeExitCode(error) : 0,
-              signal: error?.signal || null,
-            };
-            if (timedOut) {
-              result.timedOut = true;
-              if (!result.stderr) {
-                result.stderr = `Command timed out after ${parsed.timeout} ms${error.signal ? ` (${error.signal})` : ""}`;
-              }
-            }
-            if (error && !result.stderr) result.stderr = error instanceof Error ? error.message : String(error);
-            resolve(textResult(result));
-          },
-        );
-      } catch (error) {
-        resolve(
-          textResult({
-            stdout: "",
-            stderr: error instanceof Error ? error.message : String(error),
-            exitCode: 1,
-            signal: null,
-          }),
-        );
-      }
-    });
+    return runCommand(execFileImpl, executable, parsed.command, parsed.timeout);
   });
 
   return server;
@@ -177,4 +221,14 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createServer, decodeProcessOutput, isTimedOut, normalizeExitCode, resolveExecutable, validateCallArgs };
+module.exports = {
+  createServer,
+  decodeProcessOutput,
+  isTimedOut,
+  normalizeExitCode,
+  resolveExecutable,
+  validateCallArgs,
+  validateNoArgs,
+  ENV_DIAGNOSTICS_COMMAND,
+  INSPECT_TIMEOUT_MS,
+};

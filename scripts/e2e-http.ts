@@ -45,6 +45,45 @@ function assertScenarioPasses(text: string, label: string): void {
   if (failures.length > 0) throw new Error(`${label} did not pass: ${failures.join(", ")}`);
 }
 
+function positiveIntegerEnv(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
+}
+
+async function waitForDeployedCommit(liveUrl: string, expectedCommit: string): Promise<void> {
+  const healthUrl = new URL("/healthz", liveUrl).toString();
+  const timeoutMs = positiveIntegerEnv("E2E_DEPLOY_TIMEOUT_MS", 900_000);
+  const pollMs = positiveIntegerEnv("E2E_DEPLOY_POLL_MS", 10_000);
+  const expected = expectedCommit.trim().toLowerCase();
+  const deadline = Date.now() + timeoutMs;
+  let lastObservation = "no response";
+
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(healthUrl, { signal: AbortSignal.timeout(10_000) });
+      if (!response.ok) {
+        lastObservation = `HTTP ${response.status}`;
+      } else {
+        const body = (await response.json()) as { commit?: unknown };
+        const deployed = typeof body.commit === "string" ? body.commit.toLowerCase() : null;
+        if (deployed === expected) {
+          console.log(`Deployed commit ${expected} confirmed at ${healthUrl}`);
+          return;
+        }
+        lastObservation = deployed ? `deployed commit ${deployed}` : "healthz did not report a commit";
+      }
+    } catch (error) {
+      lastObservation = error instanceof Error ? error.message : String(error);
+    }
+    const remaining = deadline - Date.now();
+    if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(pollMs, remaining)));
+  }
+
+  throw new Error(
+    `Timed out after ${timeoutMs} ms waiting for ${healthUrl} to report commit ${expected}; last observation: ${lastObservation}.`,
+  );
+}
+
 async function main(): Promise<void> {
   const liveUrl = process.env.HARNESS_URL?.trim();
   if (process.env.E2E_REQUIRE_LIVE === "1") {
@@ -73,6 +112,13 @@ async function main(): Promise<void> {
     if (isLoopback) {
       throw new Error("HARNESS_URL must point to a deployed host when E2E_REQUIRE_LIVE=1.");
     }
+  }
+  const expectedCommit = process.env.E2E_EXPECT_COMMIT?.trim();
+  if (expectedCommit) {
+    if (!liveUrl) {
+      throw new Error("E2E_EXPECT_COMMIT requires HARNESS_URL pointing to the deployed MCP endpoint.");
+    }
+    await waitForDeployedCommit(liveUrl, expectedCommit);
   }
   const externalBase = process.env.NOCOBASE_URL;
   const stub = liveUrl || externalBase ? undefined : await startStubNocoBase(0);
