@@ -274,6 +274,8 @@ test("lists typed project memory tools alongside the CLI bridge", async () => {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((tool) => tool.name), [
       "run",
+      "studio_docs",
+      "studio_overview",
       "project_memory_list",
       "project_memory_read",
       "project_memory_create",
@@ -288,10 +290,80 @@ test("lists typed project memory tools alongside the CLI bridge", async () => {
     ]);
     assert.equal(tools.find((tool) => tool.name === "project_memory_delete").annotations.destructiveHint, true);
     assert.equal(tools.find((tool) => tool.name === "knowledge_delete").annotations.destructiveHint, true);
+    assert.equal(tools.find((tool) => tool.name === "studio_docs").annotations.readOnlyHint, true);
+    assert.equal(tools.find((tool) => tool.name === "studio_overview").annotations.readOnlyHint, true);
   } finally {
     await client.close();
     await server.close();
   }
+});
+
+test("studio_docs reads live command documentation without passing through a shell", async () => {
+  let invocation;
+  const options = {
+    platform: "linux",
+    env: { NB_STUDIO_BIN: "/custom/nb-studio" },
+    execFileImpl: (file, args, execOptions, callback) => {
+      invocation = { file, args, execOptions };
+      callback(null, Buffer.from("issue update docs", "utf8"), Buffer.alloc(0));
+    },
+  };
+  const result = await callTool(options, "studio_docs", { topic: ["issue", "update"] });
+  assert.equal(parseResult(result).stdout, "issue update docs");
+  assert.equal(invocation.file, "/custom/nb-studio");
+  assert.deepEqual(invocation.args, ["docs", "issue", "update", "--json"]);
+  assert.equal(invocation.execOptions.encoding, "buffer");
+});
+
+test("studio_docs rejects malformed topics before invoking nb-studio", async () => {
+  const options = { platform: "linux", env: {}, execFileImpl: () => { throw new Error("must not execute invalid input"); } };
+  const stringTopic = await callTool(options, "studio_docs", { topic: "issue update" });
+  assert.equal(stringTopic.isError, true);
+  assert.equal(parseResult(stringTopic).error.code, "INVALID_ARGUMENT");
+  const optionTopic = await callTool(options, "studio_docs", { topic: ["issue", "--file"] });
+  assert.equal(optionTopic.isError, true);
+});
+
+test("studio_overview reads each operations section sequentially and keeps partial errors", async () => {
+  const invocations = [];
+  const timeouts = [];
+  let active = 0;
+  let maxActive = 0;
+  const options = {
+    platform: "win32",
+    env: { NB_STUDIO_WSL_PATH: "/home/milos/bin/nb-studio" },
+    execFileImpl: (_file, args, execOptions, callback) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      timeouts.push(execOptions.timeout);
+      invocations.push(args.slice(4));
+      setTimeout(() => {
+        active -= 1;
+        if (args.at(-2) === "agent" || (args.includes("agent") && args.at(-1) === "--json")) {
+          const error = new Error("HTTP 502 from Studio");
+          error.code = 2;
+          callback(error, Buffer.alloc(0), Buffer.from("HTTP 502 from Studio", "utf8"));
+          return;
+        }
+        callback(null, Buffer.from(JSON.stringify({ ok: true, command: args.at(-2), result: { data: [] } }), "utf8"), Buffer.alloc(0));
+      }, 2);
+    },
+  };
+  const result = parseResult(await callTool(options, "studio_overview"));
+  assert.equal(result.ok, false);
+  assert.equal(result.checks.length, 6);
+  assert.equal(result.checks.find((check) => check.name === "agents").ok, false);
+  assert.match(result.checks.find((check) => check.name === "agents").stderr, /HTTP 502/);
+  assert.equal(maxActive, 1);
+  assert.deepEqual(timeouts, [10_000, 10_000, 10_000, 10_000, 10_000, 10_000]);
+  assert.deepEqual(invocations, [
+    ["whoami", "--json"],
+    ["project", "list", "--json"],
+    ["issue", "search", "--limit", "5", "--json"],
+    ["agent", "list", "--json"],
+    ["runtime", "list", "--json"],
+    ["project-manager", "get", "--json"],
+  ]);
 });
 
 test("project memory MCP tools complete create, read, update and delete on a task branch", async (t) => {

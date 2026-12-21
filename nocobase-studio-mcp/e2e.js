@@ -176,6 +176,8 @@ async function main() {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((tool) => tool.name), [
       "run",
+      "studio_docs",
+      "studio_overview",
       "project_memory_list",
       "project_memory_read",
       "project_memory_create",
@@ -196,6 +198,19 @@ async function main() {
       ["project", "list", "--json"],
       ["issue", "search", "--limit", "1", "--json"],
     ];
+    if (commands.length) {
+      const docs = decodeToolResult(await client.callTool({
+        name: "studio_docs",
+        arguments: { topic: ["issue"] },
+      }), "studio_docs issue");
+      assert.ok(docs.stdout.length > 0, "Studio must return issue command documentation");
+      console.log("PASS studio_docs issue");
+
+      const overview = decodeMemoryResult(await client.callTool({ name: "studio_overview", arguments: {} }), "studio_overview");
+      assert.equal(overview.ok, true, JSON.stringify(overview.checks));
+      assert.equal(overview.checks.length, 6);
+      console.log("PASS studio_overview identity/projects/issues/agents/runtimes/project-manager");
+    }
     let crmProjectId;
     for (const args of commands) {
       const command = args.join(" ");

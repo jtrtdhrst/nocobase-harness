@@ -7,6 +7,8 @@ Local stdio MCP server that exposes the NocoBase Studio CLI (`nb-studio`) runnin
 | Tool | Input | Output |
 | --- | --- | --- |
 | `run` | `{ args: string[], timeout?: number }` | JSON `{ stdout, stderr, exitCode, signal }` |
+| `studio_docs` | `{ topic?: string[] }` | Current command syntax and permission-aware docs from the connected Studio |
+| `studio_overview` | `{}` | Identity, projects, five recent issues, agents, runtimes and project-manager state, with errors reported per section |
 | `project_memory_list` | `{ repoPath?: string }` | Memory paths, branch, byte counts and SHA-256 hashes from the local worktree |
 | `project_memory_read` | `{ repoPath?: string, slug: string }` | Full content and SHA-256 hash from the local worktree |
 | `project_memory_create` | `{ repoPath?: string, slug: string, content: string }` | New memory file in the current task branch |
@@ -19,7 +21,9 @@ Local stdio MCP server that exposes the NocoBase Studio CLI (`nb-studio`) runnin
 | `knowledge_delete` | `{ docId }` | Archived document (soft delete) |
 | `knowledge_restore` | `{ docId }` | Restored archived document |
 
-The server does not parse nb-studio's JSON output. It captures process output as bytes, decodes UTF-8 and WSL UTF-16 diagnostics, and normalizes non-shell-sized process error codes to `1`. It does not retry commands, so it cannot duplicate a mutation after an uncertain transport failure.
+The `run` and Knowledge tools preserve nb-studio's output. `studio_overview` parses only the top-level JSON envelope to report which read-only sections succeeded. The server captures process output as bytes, decodes UTF-8 and WSL UTF-16 diagnostics, and normalizes non-shell-sized process error codes to `1`. It does not retry commands, so it cannot duplicate a mutation after an uncertain transport failure.
+
+`studio_docs` exposes the live CLI documentation as a read-only MCP tool. Use it to discover the command syntax supplied by the connected Studio before invoking a new operation with `run`; command availability and permissions can differ by Studio version and identity. `studio_overview` runs six read-only checks in sequence and keeps partial errors visible rather than failing before the remaining checks.
 
 ## Project memory tools
 
@@ -72,7 +76,7 @@ OpenCode v2 reads local MCP servers from `mcp.servers`. Add this entry to each r
 
 Use the actual path to this repository's `nocobase-studio-mcp/server.js`. For OpenCode inside WSL/Linux, use its Linux path; for Windows OpenCode, use a Windows path.
 
-Set `codemode` to `false` so OpenCode exposes the MCP tools directly. OpenCode otherwise enables Code Mode by default. This server registers **12 MCP tools**: `run`, five project memory tools, and six Knowledge tools. The `run` tool can invoke the much larger `nb-studio` command catalog, but CLI commands are not separate MCP tools.
+Set `codemode` to `false` so OpenCode exposes the MCP tools directly. OpenCode otherwise enables Code Mode by default. This server registers **14 MCP tools**: `run`, two read-only Studio operations tools, five project memory tools, and six Knowledge tools. The `run` tool can invoke the much larger `nb-studio` command catalog, but CLI commands are not separate MCP tools.
 
 The ChatGPT NocoBase connector is separate from this local OpenCode MCP. It can expose one `nocobase_run` wrapper and does not read this OpenCode configuration. In each target OpenCode profile, verify `opencode mcp list` reports `nocobase-studio connected`, then run the E2E below to check the actual `tools/list` response and live NocoBase operations.
 
@@ -92,7 +96,7 @@ npm test
 npm run e2e
 ```
 
-The E2E command starts this MCP over stdio, checks live `nb-studio` identity/project/memory reads, then exercises memory CRUD against a temporary Git repository. It also creates a uniquely named temporary article in the selected NocoBase CRM project, reads and edits it, then archives it and verifies it is no longer in the active list. The E2E does not edit the existing project documents; the archived fixture remains available under Show archived. It also submits two read-only MCP calls concurrently to verify WSL launch serialization and response pairing. The live checks require an authenticated `nb-studio` profile with project Knowledge edit access.
+The E2E command starts this MCP over stdio, checks the live CLI docs and operations overview, then checks `nb-studio` identity/project/memory reads and exercises memory CRUD against a temporary Git repository. It also creates a uniquely named temporary article in the selected NocoBase CRM project, reads and edits it, then archives it and verifies it is no longer in the active list. The E2E does not edit the existing project documents; the archived fixture remains available under Show archived. It also submits two read-only MCP calls concurrently to verify WSL launch serialization and response pairing. The live checks require an authenticated `nb-studio` profile with project Knowledge edit access.
 
 For isolated MCP memory CRUD verification on a machine without the `nb-studio` executable, run `NB_STUDIO_E2E_MEMORY_ONLY=1 npm run e2e`. This skips only the live CLI calls; it still starts the actual stdio MCP server and runs all five memory operations against the temporary Git worktree.
 
