@@ -11,6 +11,7 @@ export interface HarnessConfig {
   mcpPath: string;
   token?: string;
   timeoutMs: number;
+  commit?: string;
 }
 
 function cleanPath(value: string): string {
@@ -35,6 +36,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): HarnessConfig 
     mcpPath: cleanPath(env.MCP_PATH ?? "/mcp") || "/mcp",
     token: env.HARNESS_TOKEN || undefined,
     timeoutMs: Number.isFinite(timeout) && timeout > 0 ? timeout : 10000,
+    commit: env.SOURCE_COMMIT || env.HARNESS_COMMIT || undefined,
   };
 }
 

@@ -2,13 +2,14 @@
 
 Local stdio MCP server that executes shell commands as root on the WSL Ubuntu distribution.
 
-## Tool
+## Tools
 
 | Tool | Input | Output |
 | --- | --- | --- |
+| `inspect_environment` | `{}` | fixed read-only host preflight: user/UID, working directory, kernel/OS, root filesystem usage, Docker CLI/daemon availability |
 | `run_command` | `{ command: string, timeout?: number }` | stdout, stderr, exit code |
 
-The tool is declared destructive (`destructiveHint: true`): it runs arbitrary commands as root.
+`inspect_environment` is declared read-only (`readOnlyHint: true`, `destructiveHint: false`) and rejects any argument. `run_command` is declared destructive (`destructiveHint: true`): it runs arbitrary commands as root.
 
 ## Execution chain
 
@@ -45,7 +46,9 @@ npm start
 
 The server is self-contained: the only dependency is `@modelcontextprotocol/sdk`.
 
-## Verification status (2026-12-19)
+## Verification status (2026-12-21)
+
+`inspect_environment` verified through the stdio MCP server behind the local supergateway HTTP endpoint on WSL Ubuntu: exit code `0`, `USER=root`, `UID=0`, `KERNEL=Linux 6.6.87.2-microsoft-standard-WSL2`, `OS=Ubuntu 26.04`, `DOCKER_CLI=Docker 29.10.0`, `DOCKER_SERVER=29.10.0`.
 
 `run_command` verified E2E through an MCP stdio client and through the OpenCode Code Mode namespace `ubuntu-mcp`:
 

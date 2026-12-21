@@ -6,8 +6,11 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { loadConfig } from "../src/config.js";
 import { createHttpServer } from "../src/http.js";
 
-async function listen(token = "e2e-secret"): Promise<{ server: ReturnType<typeof createHttpServer>; baseUrl: string }> {
-  const server = createHttpServer(loadConfig({ HARNESS_TOKEN: token }));
+async function listen(
+  token = "e2e-secret",
+  env: NodeJS.ProcessEnv = {},
+): Promise<{ server: ReturnType<typeof createHttpServer>; baseUrl: string }> {
+  const server = createHttpServer(loadConfig({ ...env, HARNESS_TOKEN: token }));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address() as AddressInfo;
   return { server, baseUrl: `http://127.0.0.1:${address.port}` };
@@ -49,6 +52,32 @@ test("HTTP transport keeps health public, protects MCP and returns 400 for malfo
     assert.equal(missingRoute.status, 404);
   } finally {
     await close(server);
+  }
+});
+
+test("HTTP transport exposes the deployed commit on healthz for live deploy verification", async () => {
+  const { server, baseUrl } = await listen("e2e-secret", { SOURCE_COMMIT: "abc123def456" });
+  try {
+    const health = await fetch(`${baseUrl}/healthz`);
+    assert.equal(health.status, 200);
+    assert.deepEqual(await health.json(), {
+      ok: true,
+      service: "nocobase-harness",
+      transport: "http",
+      commit: "abc123def456",
+    });
+  } finally {
+    await close(server);
+  }
+
+  const withoutCommit = await listen();
+  try {
+    const health = await fetch(`${withoutCommit.baseUrl}/healthz`);
+    assert.equal(health.status, 200);
+    const body = await health.json() as { commit?: unknown };
+    assert.equal(body.commit, null);
+  } finally {
+    await close(withoutCommit.server);
   }
 });
 

@@ -2,16 +2,34 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
 const { InMemoryTransport } = require("@modelcontextprotocol/sdk/inMemory.js");
-const { createServer, resolveExecutable, validateCallArgs } = require("./server.js");
+const { createServer, resolveExecutable, validateCallArgs, ENV_DIAGNOSTICS_COMMAND, INSPECT_TIMEOUT_MS } = require("./server.js");
 
 async function callRun(options, args) {
+  return callTool(options, "run_command", args);
+}
+
+async function callTool(options, name, args) {
   const server = createServer(options);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "ubuntu-mcp-test", version: "1.0.0" });
   await server.connect(serverTransport);
   await client.connect(clientTransport);
   try {
-    return await client.callTool({ name: "run_command", arguments: args });
+    return await client.callTool({ name, arguments: args });
+  } finally {
+    await client.close();
+    await server.close();
+  }
+}
+
+async function listTools(options = {}) {
+  const server = createServer(options);
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "ubuntu-mcp-test", version: "1.0.0" });
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  try {
+    return (await client.listTools()).tools;
   } finally {
     await client.close();
     await server.close();
@@ -129,6 +147,60 @@ test("normalizes synchronous spawn errors", async () => {
     { command: "whoami" },
   );
   assert.deepEqual(parseResult(result), { stdout: "", stderr: "spawn failed", exitCode: 1, signal: null });
+});
+
+test("exposes read-only inspect_environment alongside the destructive shell tool", async () => {
+  const tools = await listTools();
+  assert.deepEqual(tools.map((tool) => tool.name).sort(), ["inspect_environment", "run_command"]);
+
+  const inspect = tools.find((tool) => tool.name === "inspect_environment");
+  assert.equal(inspect.annotations.readOnlyHint, true);
+  assert.equal(inspect.annotations.destructiveHint, false);
+  assert.equal(inspect.annotations.idempotentHint, true);
+  assert.equal(inspect.inputSchema.type, "object");
+  assert.equal(inspect.inputSchema.additionalProperties, false);
+
+  const run = tools.find((tool) => tool.name === "run_command");
+  assert.equal(run.annotations.destructiveHint, true);
+  assert.deepEqual(run.inputSchema.required, ["command"]);
+});
+
+test("runs the read-only preflight through WSL with fixed diagnostics", async () => {
+  let invocation;
+  const result = await callTool(
+    {
+      env: { UBUNTU_WSL_EXE: "wsl-test.exe" },
+      execFileImpl: (file, args, options, callback) => {
+        invocation = { file, args, options };
+        callback(null, Buffer.from("USER=root\nUID=0\n", "utf8"), Buffer.alloc(0));
+      },
+    },
+    "inspect_environment",
+    {},
+  );
+
+  assert.equal(invocation.file, "wsl-test.exe");
+  assert.deepEqual(invocation.args, ["-u", "root", "-e", "bash", "-c", ENV_DIAGNOSTICS_COMMAND]);
+  assert.equal(invocation.options.timeout, INSPECT_TIMEOUT_MS);
+  assert.match(ENV_DIAGNOSTICS_COMMAND, /^printf 'USER='; id -un; /);
+  assert.deepEqual(parseResult(result), { stdout: "USER=root\nUID=0\n", stderr: "", exitCode: 0, signal: null });
+});
+
+test("rejects unexpected inspect_environment arguments before invoking WSL", async () => {
+  let calls = 0;
+  const result = await callTool(
+    { execFileImpl: () => { calls += 1; } },
+    "inspect_environment",
+    { command: "whoami" },
+  );
+
+  assert.equal(calls, 0);
+  assert.deepEqual(parseResult(result), {
+    stdout: "",
+    stderr: "inspect_environment does not accept arguments",
+    exitCode: 2,
+    signal: null,
+  });
 });
 
 test("validates limits and resolves WSL defaults", () => {

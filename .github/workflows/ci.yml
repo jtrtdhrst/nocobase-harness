@@ -45,6 +45,19 @@ jobs:
             fi
           done
           echo "PASS: live E2E rejects loopback IPv4 and localhost subdomains"
+      - name: Verify commit-pinned live E2E requires a deployment URL
+        shell: bash
+        run: |
+          set +e
+          output="$(env -u HARNESS_URL E2E_EXPECT_COMMIT=deadbeef npm run e2e:live 2>&1)"
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+          if [ "$status" -eq 0 ] || ! grep -Fq "E2E_EXPECT_COMMIT requires HARNESS_URL" <<< "$output"; then
+            echo "Live E2E accepted a commit pin without HARNESS_URL."
+            exit 1
+          fi
+          echo "PASS: commit-pinned live E2E refuses to run without HARNESS_URL"
       - name: Build Coolify harness image
         run: docker build --tag nocobase-harness:ci .
       - name: Validate GitHub MCP Compose configuration
@@ -75,6 +88,11 @@ jobs:
         working-directory: nocobase-studio-mcp
       - name: Test Studio MCP
         run: npm test
+        working-directory: nocobase-studio-mcp
+      - name: Test Studio MCP E2E
+        env:
+          NB_STUDIO_E2E_MEMORY_ONLY: "1"
+        run: npm run e2e
         working-directory: nocobase-studio-mcp
       - name: Install Ubuntu MCP dependencies
         run: npm ci
