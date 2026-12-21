@@ -61,7 +61,7 @@ async function post(payload) {
 async function callTool(name, args = {}) {
   const response = await post({ jsonrpc: '2.0', id: ++nextId, method: 'tools/call', params: { name, arguments: args } });
   if (response.error) throw new Error(`${name}: ${JSON.stringify(response.error)}`);
-  assert.equal(response.result?.isError, false, `${name} returned MCP tool error: ${JSON.stringify(response.result)}`);
+  assert.notEqual(response.result?.isError, true, `${name} returned MCP tool error: ${JSON.stringify(response.result)}`);
   return (response.result?.content || []).filter((item) => item.type === 'text').map((item) => item.text).join('\n');
 }
 
