@@ -629,7 +629,7 @@ async function studioTaskBoard(runCli, input) {
   });
 }
 
-function validateStudioIssueInput(input, toolName) {
+function validateStudioIssueInput(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return { error: "arguments must be an object" };
   if (Object.keys(input).some((key) => key !== "issue")) return { error: "only issue is supported" };
   if (typeof input.issue !== "string" || !input.issue.trim() || input.issue.length > 200 || input.issue.includes("\\0")) {
@@ -830,7 +830,7 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
       return studioTaskBoard(runCli, parsed.input);
     }
     if (request.params.name === "studio_issue_progress" || request.params.name === "studio_start_issue") {
-      const parsed = validateStudioIssueInput(request.params.arguments, request.params.name);
+      const parsed = validateStudioIssueInput(request.params.arguments);
       if (parsed.error) return toolError("INVALID_ARGUMENT", parsed.error);
       const command = request.params.name === "studio_issue_progress" ? "issue progress" : "board start";
       return runCli([...(request.params.name === "studio_issue_progress" ? ["issue", "progress"] : ["board", "start"]), parsed.issue, "--json"], DEFAULT_TIMEOUT_MS);
