@@ -214,3 +214,54 @@ test("validates limits and resolves WSL defaults", () => {
     prefixArgs: ["-u", "root", "-e", "bash", "-c"],
   });
 });
+
+test("retries when WSL fails before the command starts", async () => {
+  let calls = 0;
+  const result = await callRun(
+    {
+      retryDelayMs: 0,
+      execFileImpl: (_file, _args, _options, callback) => {
+        calls += 1;
+        if (calls === 1) {
+          const error = new Error("Command failed");
+          error.code = 1;
+          callback(
+            error,
+            Buffer.alloc(0),
+            Buffer.from("<3>WSL (1 - Relay) ERROR: CreateProcessParseCommon:996: getpwnam(root) failed 5", "utf16le"),
+          );
+          return;
+        }
+        callback(null, Buffer.from("uid=0(root)\n", "utf8"), Buffer.alloc(0));
+      },
+    },
+    { command: "id -u", timeout: 5000 },
+  );
+
+  assert.equal(calls, 2);
+  assert.deepEqual(parseResult(result), { stdout: "uid=0(root)\n", stderr: "", exitCode: 0, signal: null });
+});
+
+test("does not retry a shell failure after the command has started", async () => {
+  let calls = 0;
+  const result = await callRun(
+    {
+      retryDelayMs: 0,
+      execFileImpl: (_file, _args, _options, callback) => {
+        calls += 1;
+        const error = new Error("command failed");
+        error.code = 7;
+        callback(error, Buffer.alloc(0), Buffer.from("getpwnam entry missing in fixture report", "utf8"));
+      },
+    },
+    { command: "sh -c 'exit 7'", timeout: 5000 },
+  );
+
+  assert.equal(calls, 1);
+  assert.deepEqual(parseResult(result), {
+    stdout: "",
+    stderr: "getpwnam entry missing in fixture report",
+    exitCode: 7,
+    signal: null,
+  });
+});

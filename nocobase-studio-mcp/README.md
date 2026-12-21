@@ -53,7 +53,7 @@ The Knowledge tools call the matching `nb-studio kb` command and pass its JSON r
 - `nb-studio` installed and executable in WSL (`/home/milos/.local/bin/nb-studio`).
 - An authenticated `nb-studio` profile (API key).
 
-The executable path can be overridden with `NB_STUDIO_BIN` on Linux. On Windows, use `NB_STUDIO_WSL_PATH`, `NB_STUDIO_WSL_USER` and, if needed, `NB_STUDIO_WSL_EXE`. The per-call timeout defaults to 60 seconds and is limited to 5 minutes.
+The executable path can be overridden with `NB_STUDIO_BIN` on Linux. On Windows, use `NB_STUDIO_WSL_PATH`, `NB_STUDIO_WSL_USER` and, if needed, `NB_STUDIO_WSL_EXE`. The per-call timeout defaults to 60 seconds and is limited to 5 minutes. WSL startup failures before `nb-studio` starts (`CreateProcessParseCommon`, `getpwnam(...) failed`, `getpwuid(...) failed`, `Wsl/Service/...`) are retried up to 3 serialized attempts with a 1 s delay; failures after `nb-studio` starts, timeouts and shell errors are returned without retry.
 
 ## Configuration
 

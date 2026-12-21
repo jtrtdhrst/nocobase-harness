@@ -6,6 +6,8 @@ const expectCommit = (process.env.E2E_EXPECT_COMMIT || '').trim().toLowerCase();
 const requireLive = process.env.E2E_REQUIRE_LIVE === '1';
 const pollMs = Number(process.env.E2E_DEPLOY_POLL_MS || 10000);
 const timeoutMs = Number(process.env.E2E_DEPLOY_TIMEOUT_MS || 900000);
+const probeAttempts = Math.max(1, Number(process.env.E2E_PROBE_ATTEMPTS || 4));
+const probeRetryMs = Number(process.env.E2E_PROBE_RETRY_MS || 5000);
 const cfHeaders = {};
 if (process.env.GITHUB_MCP_CF_ACCESS_CLIENT_ID && process.env.GITHUB_MCP_CF_ACCESS_CLIENT_SECRET) {
   cfHeaders['CF-Access-Client-Id'] = process.env.GITHUB_MCP_CF_ACCESS_CLIENT_ID;
@@ -96,8 +98,9 @@ async function waitForDeployedCommit() {
   throw new Error(`Deployed commit ${expectCommit} not confirmed at ${healthUrl} within ${timeoutMs}ms; last=${last}`);
 }
 
-async function main() {
-  await waitForDeployedCommit();
+async function runProbe() {
+  sessionId = undefined;
+  nextId = 0;
   const init = await post({
     jsonrpc: '2.0',
     id: ++nextId,
@@ -143,6 +146,23 @@ async function main() {
   }
 
   console.log(`E2E PASS (live) — GitHub MCP ${url}: ${tools.length} tools, calls get_me/get_file_contents/list_branches/list_issues/list_pull_requests/search_repositories`);
+}
+
+async function main() {
+  await waitForDeployedCommit();
+  let lastError;
+  for (let attempt = 1; attempt <= probeAttempts; attempt += 1) {
+    try {
+      await runProbe();
+      return;
+    } catch (error) {
+      lastError = error;
+      if (attempt === probeAttempts) break;
+      console.error(`E2E retry ${attempt}/${probeAttempts - 1} after transient probe failure: ${error.message}`);
+      await new Promise((resolve) => setTimeout(resolve, probeRetryMs));
+    }
+  }
+  throw lastError;
 }
 
 main().catch((error) => {

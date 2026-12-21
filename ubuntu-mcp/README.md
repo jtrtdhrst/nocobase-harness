@@ -23,6 +23,7 @@ Local stdio MCP server that executes shell commands as root on the WSL Ubuntu di
 - `UBUNTU_WSL_EXE` and `UBUNTU_WSL_USER` can override `wsl.exe` and the default `root` user.
 - Commands are limited to 8192 characters; timeout defaults to 30 seconds and is capped at 5 minutes.
 - A timed-out process returns `timedOut: true`, exit code `124` and a clear stderr message, preserving any partial output.
+- If `wsl.exe` fails before the command starts (WSL startup diagnostics such as `CreateProcessParseCommon`, `getpwnam(...) failed`, `getpwuid(...) failed`, `Wsl/Service/...`), the bridge retries up to 3 attempts with a 1 s delay. Commands that already ran, timed out or returned other errors are never retried.
 
 ## Configuration
 

@@ -26,7 +26,7 @@ jobs:
           GITHUB_MCP_CF_ACCESS_CLIENT_ID: ${{ secrets.MCP_GITHUB_CF_ACCESS_CLIENT_ID }}
           GITHUB_MCP_CF_ACCESS_CLIENT_SECRET: ${{ secrets.MCP_GITHUB_CF_ACCESS_CLIENT_SECRET }}
           E2E_REQUIRE_LIVE: "1"
-          E2E_EXPECT_COMMIT: ${{ github.event_name == 'push' && github.sha || '' }}
+          E2E_EXPECT_COMMIT: ${{ github.sha }}
           E2E_DEPLOY_TIMEOUT_MS: "900000"
 
       - name: Probe deployed Coolify MCP
@@ -36,7 +36,7 @@ jobs:
           COOLIFY_MCP_CF_ACCESS_CLIENT_ID: ${{ secrets.COOLIFY_MCP_CF_ACCESS_CLIENT_ID }}
           COOLIFY_MCP_CF_ACCESS_CLIENT_SECRET: ${{ secrets.COOLIFY_MCP_CF_ACCESS_CLIENT_SECRET }}
           E2E_REQUIRE_LIVE: "1"
-          E2E_EXPECT_COMMIT: ${{ github.event_name == 'push' && github.sha || '' }}
+          E2E_EXPECT_COMMIT: ${{ github.sha }}
           E2E_DEPLOY_TIMEOUT_MS: "900000"
 
       - name: Probe deployed MCP and NocoBase
@@ -48,5 +48,5 @@ jobs:
           E2E_SCENARIO: ${{ vars.E2E_SCENARIO }}
           HARNESS_TOKEN: ${{ secrets.HARNESS_TOKEN }}
           E2E_REQUIRE_LIVE: "1"
-          E2E_EXPECT_COMMIT: ${{ github.event_name == 'push' && github.sha || '' }}
+          E2E_EXPECT_COMMIT: ${{ github.sha }}
           E2E_DEPLOY_TIMEOUT_MS: "900000"

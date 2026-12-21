@@ -70,6 +70,8 @@ npm run e2e:http      # starts a stub NocoBase + the harness, drives it through 
 
 `npm test` also checks bearer-token enforcement, malformed JSON, stale MCP sessions, cached sign-in and the request timeout while authentication is in flight. The Studio and Ubuntu MCP tests exercise argument rejection, process failures, non-zero exit codes, partial output and timeout status (`timedOut: true`, exit code `124`) without running mutations against a real system.
 
+Both local WSL bridges (`nocobase-studio-mcp` and `ubuntu-mcp`) retry up to three times with a 1 s delay only when `wsl.exe` fails before the command starts (WSL startup diagnostics such as `CreateProcessParseCommon: ... getpwnam(...) failed`, `getpwuid(...) failed`, `Wsl/Service/...`). Commands that already started, timed out, or returned other errors are never retried, so mutations are not duplicated.
+
 For the NocoBase Studio CLI bridge, run `npm ci`, `npm test` and `npm run e2e` inside `nocobase-studio-mcp/`. CI runs the Studio MCP unit tests plus its E2E with `NB_STUDIO_E2E_MEMORY_ONLY=1` (temporary git repository, no live NocoBase mutation). CI also builds the root Dockerfile used by Coolify, validates and catalog-tests the GitHub MCP Compose file, runs the Coolify MCP catalog test, and runs the Ubuntu MCP bridge tests including the read-only `inspect_environment` tool.
 
 `npm run e2e:browser` runs the Playwright request specs against `NOCOBASE_URL` (default `http://nocobase-v3-beta.localhost`).
@@ -83,7 +85,7 @@ $env:E2E_REQUIRE_LIVE = '1'              # refuse the local stub and loopback UR
 npm run e2e:live
 ```
 
-`E2E_SCENARIO` limits the probe to one scenario. Without it the probe runs all scenarios; the `api-document` and `users` scenarios need a valid `NOCOBASE_API_KEY` or NocoBase credentials. The `e2e-live` workflow sets `E2E_REQUIRE_LIVE=1` and fails if `HARNESS_URL` is empty, invalid or loopback, so it cannot silently pass using the local stub. It runs automatically on every push to `main` and also on manual dispatch. On push, it sets `E2E_EXPECT_COMMIT` to the pushed SHA: the script polls `${origin}/healthz` until the reported `commit` matches, then drives the deployed MCP endpoint (tool list, health, API request, scenario run). The `HARNESS_URL` repository variable must point at the deployed `/mcp` URL; `E2E_SCENARIO=health` keeps the unauthenticated probe deterministic.
+`E2E_SCENARIO` limits the probe to one scenario. Without it the probe runs all scenarios; the `api-document` and `users` scenarios need a valid `NOCOBASE_API_KEY` or NocoBase credentials. The `e2e-live` workflow sets `E2E_REQUIRE_LIVE=1` and fails if `HARNESS_URL` is empty, invalid or loopback, so it cannot silently pass using the local stub. It runs automatically on every push to `main` and also on manual dispatch. Both pin `E2E_EXPECT_COMMIT` to `github.sha`: each probe polls `${origin}/healthz` until the reported `commit` matches, then drives the deployed MCP endpoint (tool list, health, API request, scenario run). A manual dispatch against a stale deployment therefore fails instead of silently passing. The GitHub and Coolify live probes retry transient failures up to 4 attempts with 5 s spacing before failing the workflow. The `HARNESS_URL` repository variable must point at the deployed `/mcp` URL; `E2E_SCENARIO=health` keeps the unauthenticated probe deterministic.
 
 ## GitHub and Coolify
 
