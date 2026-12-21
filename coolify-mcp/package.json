@@ -4,8 +4,9 @@
   "private": true,
   "description": "stdio MCP server for the Coolify API, backed by @masonator/coolify-mcp",
   "scripts": {
+    "postinstall": "node scripts/patch-upstream.mjs",
     "start": "coolify-mcp",
-    "test": "node test-tools.js && node test-http.js"
+    "test": "node test-tools.js && node test-http.js && node test-patches.js"
   },
   "dependencies": {
     "@masonator/coolify-mcp": "3.10.2",
