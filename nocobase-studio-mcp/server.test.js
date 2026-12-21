@@ -76,6 +76,98 @@ function memoryContent(body = "Keep this project fact for the next agent.", modi
   return `---\nname: Project memory test\ndescription: Check project memory tools\ntype: project\nmodified: ${modified}\n---\n\n${body}\n`;
 }
 
+test("studio_task_board returns concise status, wait and run summaries", async () => {
+  let invocation;
+  const board = {
+    schemaVersion: 1,
+    ok: true,
+    result: { data: { rows: [
+      {
+        state: "waiting",
+        blockedBy: { identifier: "PM-46", title: "Preview CI" },
+        waiting: { kind: "question", since: "2026-12-21T17:00:00Z", viewerDecides: true, waitingFor: [{ name: "Super Admin" }] },
+        run: null,
+        issue: { id: "issue-1", identifier: "PM-39", title: "Contacts", statusKey: "blocked", priority: "medium", owner: { name: "Super Admin" }, executorName: "Lead Agent", next: "Resume after preview E2E.", updatedAt: "2026-12-21T17:00:00Z" },
+      },
+      {
+        state: "working",
+        blockedBy: null,
+        waiting: null,
+        run: { id: "run-2", status: "running", runnerName: "nocobase-wsl", since: "2026-12-21T17:01:00Z", lastActivity: { at: "2026-12-21T17:02:00Z" }, attempt: 1, maxAttempts: 3 },
+        issue: { id: "issue-2", identifier: "PM-46", title: "Preview CI", statusKey: "in_progress", priority: "high", executorName: "Lead Agent", needsYou: null, next: "Check deploys." },
+      },
+    ] } },
+  };
+  const result = await callTool({
+    platform: "linux",
+    execFileImpl: (file, args, options, callback) => {
+      invocation = { file, args, options };
+      callback(null, Buffer.from(JSON.stringify(board), "utf8"), Buffer.alloc(0));
+    },
+  }, "studio_task_board", { projectId: "project-1", statuses: ["blocked"], limit: 1 });
+
+  assert.deepEqual(invocation.args, ["board", "get", "--project", "project-1", "--json"]);
+  assert.equal(invocation.options.timeout, 60_000);
+  const summary = parseResult(result);
+  assert.equal(summary.ok, true);
+  assert.equal(summary.total, 2);
+  assert.deepEqual(summary.counts, { blocked: 1, in_progress: 1 });
+  assert.equal(summary.returned, 1);
+  assert.equal(summary.truncated, false);
+  assert.equal(summary.issues[0].identifier, "PM-39");
+  assert.equal(summary.issues[0].blockedBy.identifier, "PM-46");
+  assert.equal(summary.issues[0].waiting.viewerDecides, true);
+});
+
+test("studio task issue tools map to safe nb-studio commands and reject invalid input", async () => {
+  const invocations = [];
+  const options = {
+    platform: "linux",
+    execFileImpl: (file, args, _options, callback) => {
+      invocations.push({ file, args });
+      callback(null, Buffer.from('{"schemaVersion":1,"ok":true,"result":{"data":{"state":"working"}}}', "utf8"), Buffer.alloc(0));
+    },
+  };
+  const progress = await callTool(options, "studio_issue_progress", { issue: "PM-46" });
+  assert.equal(parseResult(progress).exitCode, 0);
+  assert.deepEqual(invocations.at(-1).args, ["issue", "progress", "PM-46", "--json"]);
+
+  const started = await callTool(options, "studio_start_issue", { issue: "PM-46" });
+  assert.equal(parseResult(started).exitCode, 0);
+  assert.deepEqual(invocations.at(-1).args, ["board", "start", "PM-46", "--json"]);
+
+  const invalid = await callTool(options, "studio_issue_progress", { issue: "../PM-46", unexpected: true });
+  assert.equal(invalid.isError, true);
+  assert.equal(parseResult(invalid).error.code, "INVALID_ARGUMENT");
+  assert.equal(invocations.length, 2);
+  const nulIssue = `PM-46${String.fromCharCode(0)}tail`;
+  const invalidNul = await callTool(options, "studio_issue_progress", { issue: nulIssue });
+  assert.equal(invalidNul.isError, true);
+  assert.equal(parseResult(invalidNul).error.code, "INVALID_ARGUMENT");
+  assert.equal(invocations.length, 2);
+});
+
+test("studio_task_board rejects invalid filters before invoking nb-studio", async () => {
+  let calls = 0;
+  const result = await callTool({
+    platform: "linux",
+    execFileImpl: () => { calls += 1; throw new Error("must not execute invalid input"); },
+  }, "studio_task_board", { projectId: "project-1", statuses: ["made-up"] });
+
+  assert.equal(result.isError, true);
+  assert.equal(parseResult(result).error.code, "INVALID_ARGUMENT");
+  assert.equal(calls, 0);
+
+  const nulProjectId = `project-1${String.fromCharCode(0)}tail`;
+  const invalidNul = await callTool({
+    platform: "linux",
+    execFileImpl: () => { calls += 1; throw new Error("must not execute invalid input"); },
+  }, "studio_task_board", { projectId: nulProjectId });
+  assert.equal(invalidNul.isError, true);
+  assert.equal(parseResult(invalidNul).error.code, "INVALID_ARGUMENT");
+  assert.equal(calls, 0);
+});
+
 test("runs the nb-studio executable directly on Linux", async () => {
   let invocation;
   const result = await callRun(
@@ -276,6 +368,9 @@ test("lists typed project memory tools alongside the CLI bridge", async () => {
       "run",
       "studio_docs",
       "studio_overview",
+      "studio_task_board",
+      "studio_issue_progress",
+      "studio_start_issue",
       "project_memory_list",
       "project_memory_read",
       "project_memory_create",

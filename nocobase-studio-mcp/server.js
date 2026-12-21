@@ -524,6 +524,120 @@ function validateStudioDocsInput(input) {
   return { topic: input.topic };
 }
 
+
+const TASK_STATUS_KEYS = new Set(["backlog", "in_progress", "blocked", "in_review", "done", "cancelled"]);
+
+function validateStudioTaskBoardInput(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { error: "arguments must be an object" };
+  if (Object.keys(input).some((key) => !["projectId", "statuses", "limit"].includes(key))) {
+    return { error: "only projectId, statuses and limit arguments are supported" };
+  }
+  if (typeof input.projectId !== "string" || !input.projectId.trim() || input.projectId.length > 200 || input.projectId.includes("\0")) {
+    return { error: "projectId must be a non-empty string of at most 200 characters without NUL bytes" };
+  }
+  if (input.statuses !== undefined &&
+      (!Array.isArray(input.statuses) || input.statuses.length > TASK_STATUS_KEYS.size ||
+       input.statuses.some((status) => typeof status !== "string" || !TASK_STATUS_KEYS.has(status)) ||
+       new Set(input.statuses).size !== input.statuses.length)) {
+    return { error: "statuses must be a unique array of supported issue statuses" };
+  }
+  const limit = input.limit === undefined ? 50 : input.limit;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) return { error: "limit must be an integer from 1 to 100" };
+  return { input: { projectId: input.projectId, statuses: input.statuses, limit } };
+}
+
+function summarizeTaskBoardRow(row) {
+  const issue = row?.issue || {};
+  const run = row?.run;
+  const waiting = row?.waiting;
+  return {
+    id: issue.id || null,
+    identifier: issue.identifier || null,
+    title: issue.title || null,
+    status: issue.statusKey || null,
+    state: row?.state || null,
+    priority: issue.priority || null,
+    owner: issue.owner?.name || null,
+    executor: issue.executorName || null,
+    blockedBy: row?.blockedBy || null,
+    waiting: waiting ? {
+      kind: waiting.kind || null,
+      since: waiting.since || null,
+      viewerDecides: Boolean(waiting.viewerDecides),
+      waitingFor: (waiting.waitingFor || []).map((person) => person.name).filter(Boolean),
+      detail: waiting.detail || null,
+    } : null,
+    run: run ? {
+      id: run.id || null,
+      status: run.status || null,
+      runner: run.runnerName || null,
+      since: run.since || null,
+      lastActivityAt: run.lastActivity?.at || null,
+      attempt: run.attempt ?? null,
+      maxAttempts: run.maxAttempts ?? null,
+    } : null,
+    needsYou: issue.needsYou || null,
+    next: issue.next || null,
+    updatedAt: issue.updatedAt || null,
+  };
+}
+
+async function studioTaskBoard(runCli, input) {
+  const command = ["board", "get", "--project", input.projectId, "--json"];
+  const result = await runCli(command, DEFAULT_TIMEOUT_MS);
+  let processResult;
+  try {
+    processResult = JSON.parse(result.content?.find((item) => item.type === "text")?.text || "{}");
+  } catch {
+    return toolError("INVALID_PROCESS_RESULT", "NocoBase Studio returned an invalid process result");
+  }
+  if (processResult.exitCode !== 0) {
+    return toolError("STUDIO_COMMAND_FAILED", "nb-studio board get failed", {
+      exitCode: processResult.exitCode,
+      signal: processResult.signal || null,
+      timedOut: Boolean(processResult.timedOut),
+      stderr: processResult.stderr || "",
+    });
+  }
+  let envelope;
+  try {
+    envelope = JSON.parse(processResult.stdout || "");
+  } catch {
+    return toolError("INVALID_STUDIO_RESPONSE", "nb-studio board get returned invalid JSON");
+  }
+  if (!envelope.ok) {
+    return toolError(envelope.error?.code || "STUDIO_COMMAND_FAILED", envelope.error?.message || "nb-studio board get failed");
+  }
+  const rows = envelope.result?.data?.rows;
+  if (!Array.isArray(rows)) return toolError("INVALID_STUDIO_RESPONSE", "nb-studio board get did not return issue rows");
+  const counts = {};
+  for (const row of rows) {
+    const status = row?.issue?.statusKey || "unknown";
+    counts[status] = (counts[status] || 0) + 1;
+  }
+  const matchingRows = input.statuses
+    ? rows.filter((row) => input.statuses.includes(row?.issue?.statusKey))
+    : rows;
+  return textResult({
+    ok: true,
+    projectId: input.projectId,
+    total: rows.length,
+    counts,
+    returned: Math.min(matchingRows.length, input.limit),
+    truncated: matchingRows.length > input.limit,
+    issues: matchingRows.slice(0, input.limit).map(summarizeTaskBoardRow),
+  });
+}
+
+function validateStudioIssueInput(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { error: "arguments must be an object" };
+  if (Object.keys(input).some((key) => key !== "issue")) return { error: "only issue is supported" };
+  if (typeof input.issue !== "string" || !input.issue.trim() || input.issue.length > 200 || input.issue.includes("\0")) {
+    return { error: "issue must be a non-empty identifier of at most 200 characters without NUL bytes" };
+  }
+  return { issue: input.issue };
+}
+
 function studioToolDefinitions() {
   return [
     {
@@ -543,6 +657,46 @@ function studioToolDefinitions() {
       description: "Read identity, projects, five recent issues, agents, runtimes and project-manager routing in one call. Each section preserves its own CLI error so a partial Studio outage does not hide other results. This tool does not change settings or issue state.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    {
+      name: "studio_task_board",
+      title: "Summarize the Studio task board",
+      description: "Read a project's board and return concise status counts, waits, blockers, active run details and the next step for each selected issue. Use this for task triage instead of dumping the full board.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: { type: "string", description: "NocoBase Studio project id." },
+          statuses: { type: "array", items: { type: "string", enum: ["backlog", "in_progress", "blocked", "in_review", "done", "cancelled"] }, maxItems: 6, description: "Optional issue statuses to include; counts still cover the whole board." },
+          limit: { type: "integer", minimum: 1, maximum: 100, description: "Maximum issues to return (default 50)." },
+        },
+        required: ["projectId"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    {
+      name: "studio_issue_progress",
+      title: "Read why a Studio issue is waiting",
+      description: "Read Studio's current issue progress record, including the active run, decision or dependency that blocks work. Use this before changing issue state.",
+      inputSchema: {
+        type: "object",
+        properties: { issue: { type: "string", description: "Issue identifier, such as PM-46." } },
+        required: ["issue"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    {
+      name: "studio_start_issue",
+      title: "Start a startable Studio issue",
+      description: "Ask Studio to start the issue's existing agent work. Studio skips Backlog issues and issues waiting on a person or dependency; never use this to fake In Progress.",
+      inputSchema: {
+        type: "object",
+        properties: { issue: { type: "string", description: "Issue identifier, such as PM-46." } },
+        required: ["issue"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },
   ];
 }
@@ -669,6 +823,16 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
         return toolError("INVALID_ARGUMENT", "studio_overview does not accept arguments");
       }
       return studioOverview(runCli);
+    }
+    if (request.params.name === "studio_task_board") {
+      const parsed = validateStudioTaskBoardInput(request.params.arguments);
+      if (parsed.error) return toolError("INVALID_ARGUMENT", parsed.error);
+      return studioTaskBoard(runCli, parsed.input);
+    }
+    if (request.params.name === "studio_issue_progress" || request.params.name === "studio_start_issue") {
+      const parsed = validateStudioIssueInput(request.params.arguments);
+      if (parsed.error) return toolError("INVALID_ARGUMENT", parsed.error);
+      return runCli([...(request.params.name === "studio_issue_progress" ? ["issue", "progress"] : ["board", "start"]), parsed.issue, "--json"], DEFAULT_TIMEOUT_MS);
     }
     if (request.params.name.startsWith("project_memory_")) {
       return callProjectMemoryTool(request.params.name, request.params.arguments, env, cwd);
