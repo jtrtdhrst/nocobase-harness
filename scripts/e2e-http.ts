@@ -1,4 +1,4 @@
-import { type AddressInfo } from "node:net";
+import { isIP, type AddressInfo } from "node:net";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { loadConfig } from "../src/config.js";
@@ -46,7 +46,34 @@ function assertScenarioPasses(text: string, label: string): void {
 }
 
 async function main(): Promise<void> {
-  const liveUrl = process.env.HARNESS_URL;
+  const liveUrl = process.env.HARNESS_URL?.trim();
+  if (process.env.E2E_REQUIRE_LIVE === "1") {
+    if (!liveUrl) {
+      throw new Error("E2E_REQUIRE_LIVE=1 requires HARNESS_URL; refusing to run against the local stub.");
+    }
+    let parsedLiveUrl: URL;
+    try {
+      parsedLiveUrl = new URL(liveUrl);
+    } catch {
+      throw new Error("HARNESS_URL must be an absolute HTTP(S) URL when E2E_REQUIRE_LIVE=1.");
+    }
+    if (!["http:", "https:"].includes(parsedLiveUrl.protocol)) {
+      throw new Error("HARNESS_URL must use HTTP or HTTPS when E2E_REQUIRE_LIVE=1.");
+    }
+    const hostname = parsedLiveUrl.hostname.toLowerCase().replace(/\.$/, "");
+    const ip = hostname.startsWith("[") && hostname.endsWith("]")
+      ? hostname.slice(1, -1)
+      : hostname;
+    const isLoopback =
+      hostname === "localhost" ||
+      hostname.endsWith(".localhost") ||
+      (isIP(ip) === 4 && ip.startsWith("127.")) ||
+      ip === "0.0.0.0" ||
+      (isIP(ip) === 6 && (ip === "::1" || ip === "::"));
+    if (isLoopback) {
+      throw new Error("HARNESS_URL must point to a deployed host when E2E_REQUIRE_LIVE=1.");
+    }
+  }
   const externalBase = process.env.NOCOBASE_URL;
   const stub = liveUrl || externalBase ? undefined : await startStubNocoBase(0);
   const stubAddress = stub?.address() as AddressInfo | undefined;

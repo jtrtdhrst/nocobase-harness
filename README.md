@@ -1,8 +1,8 @@
 # nocobase-harness
 
-MCP server and end-to-end harness for the NocoBase v3 application. The repository is the single source for the harness image that Coolify builds from `main` with auto-deploy enabled.
+MCP server and end-to-end harness for the NocoBase v3 application. The root Dockerfile builds the HTTP harness image from `main`; production deployment depends on a separately configured Coolify application and deployment trigger.
 
-## What is deployed
+## Intended deployment contract
 
 | Item | Value |
 | --- | --- |
@@ -14,6 +14,8 @@ MCP server and end-to-end harness for the NocoBase v3 application. The repositor
 | MCP endpoint | `/mcp` (Streamable HTTP) |
 | Health endpoint | `/healthz` |
 | Process | `node dist/index.js` |
+
+This table describes the expected Coolify build configuration. A green CI Docker build alone does not publish to production; a matching Coolify application and a working webhook or deploy trigger must be verified separately.
 
 ## MCP tools
 
@@ -78,11 +80,11 @@ $env:E2E_SCENARIO = 'health'             # add NOCOBASE_API_KEY to enable the fu
 npm run e2e:live
 ```
 
-`E2E_SCENARIO` limits the probe to one scenario. Without it the probe runs all scenarios; the `api-document`, `collections` and `users` scenarios need a valid `NOCOBASE_API_KEY` or NocoBase credentials.
+`E2E_SCENARIO` limits the probe to one scenario. Without it the probe runs all scenarios; the `api-document` and `users` scenarios need a valid `NOCOBASE_API_KEY` or NocoBase credentials. The `e2e-live` workflow sets `E2E_REQUIRE_LIVE=1` and fails if `HARNESS_URL` is empty, invalid or loopback, so it cannot silently pass using the local stub.
 
 ## GitHub and Coolify
 
-Every change lands on `main` before Coolify builds it: branch, commit, push, pull request, merge. A GitHub push webhook (the Coolify app's manual webhook endpoint) triggers the deployment from `main`; a green CI run is the gate. Do not change the deployment ref to a feature branch.
+Every change lands on `main` before a production deployment: branch, commit, push, pull request, merge. CI runs on pushes and builds the Docker image, but it does not deploy. A new version reaches production only when a Coolify application points to this repository and `main`, and a valid push webhook or deploy trigger is configured. Do not change the deployment ref to a feature branch.
 
 `main` is protected by the `main-production` ruleset: pull request required, the `verify` status check must pass, no approvals are required (the PR author may merge right after CI), force-pushes and branch deletion are blocked. The GitHub hook secret must match the Coolify app's manual GitHub webhook secret; on mismatch deliveries fail with HTTP 401 and the deployment is silently skipped.
 
