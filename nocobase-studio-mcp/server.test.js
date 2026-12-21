@@ -140,6 +140,11 @@ test("studio task issue tools map to safe nb-studio commands and reject invalid 
   assert.equal(invalid.isError, true);
   assert.equal(parseResult(invalid).error.code, "INVALID_ARGUMENT");
   assert.equal(invocations.length, 2);
+  const nulIssue = `PM-46${String.fromCharCode(0)}tail`;
+  const invalidNul = await callTool(options, "studio_issue_progress", { issue: nulIssue });
+  assert.equal(invalidNul.isError, true);
+  assert.equal(parseResult(invalidNul).error.code, "INVALID_ARGUMENT");
+  assert.equal(invocations.length, 2);
 });
 
 test("studio_task_board rejects invalid filters before invoking nb-studio", async () => {
@@ -151,6 +156,15 @@ test("studio_task_board rejects invalid filters before invoking nb-studio", asyn
 
   assert.equal(result.isError, true);
   assert.equal(parseResult(result).error.code, "INVALID_ARGUMENT");
+  assert.equal(calls, 0);
+
+  const nulProjectId = `project-1${String.fromCharCode(0)}tail`;
+  const invalidNul = await callTool({
+    platform: "linux",
+    execFileImpl: () => { calls += 1; throw new Error("must not execute invalid input"); },
+  }, "studio_task_board", { projectId: nulProjectId });
+  assert.equal(invalidNul.isError, true);
+  assert.equal(parseResult(invalidNul).error.code, "INVALID_ARGUMENT");
   assert.equal(calls, 0);
 });
 

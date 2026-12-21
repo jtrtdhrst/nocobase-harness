@@ -229,6 +229,9 @@ async function main() {
     }
     if (process.env.NB_STUDIO_E2E_MEMORY_ONLY === "1") console.log("SKIP live nb-studio CLI checks (memory-only mode)");
     if (commands.length) {
+      if (!e2eProjectId) {
+        throw new Error(`Studio project "${e2eProjectName}" was not found; available projects: ${availableProjectNames.join(", ") || "none"}`);
+      }
       const board = decodeMemoryResult(await client.callTool({
         name: "studio_task_board",
         arguments: { projectId: e2eProjectId, statuses: ["blocked", "in_progress"], limit: 20 },
@@ -239,12 +242,7 @@ async function main() {
       console.log("PASS concise task board status, waits and blockers");
     }
     await exerciseMemoryCrud(client, workspaceRoot);
-    if (commands.length) {
-      if (!e2eProjectId) {
-        throw new Error(`Studio project "${e2eProjectName}" was not found; available projects: ${availableProjectNames.join(", ") || "none"}`);
-      }
-      await exerciseKnowledgeCrud(client, e2eProjectId);
-    }
+    if (commands.length) await exerciseKnowledgeCrud(client, e2eProjectId);
     const parallelCommands = process.env.NB_STUDIO_E2E_MEMORY_ONLY === "1" ? [] : [
       ["whoami", "--json"],
       ["issue", "search", "--limit", "1", "--json"],

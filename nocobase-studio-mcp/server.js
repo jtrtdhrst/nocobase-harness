@@ -532,7 +532,7 @@ function validateStudioTaskBoardInput(input) {
   if (Object.keys(input).some((key) => !["projectId", "statuses", "limit"].includes(key))) {
     return { error: "only projectId, statuses and limit arguments are supported" };
   }
-  if (typeof input.projectId !== "string" || !input.projectId.trim() || input.projectId.length > 200 || input.projectId.includes("\\0")) {
+  if (typeof input.projectId !== "string" || !input.projectId.trim() || input.projectId.length > 200 || input.projectId.includes("\0")) {
     return { error: "projectId must be a non-empty string of at most 200 characters without NUL bytes" };
   }
   if (input.statuses !== undefined &&
@@ -632,7 +632,7 @@ async function studioTaskBoard(runCli, input) {
 function validateStudioIssueInput(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return { error: "arguments must be an object" };
   if (Object.keys(input).some((key) => key !== "issue")) return { error: "only issue is supported" };
-  if (typeof input.issue !== "string" || !input.issue.trim() || input.issue.length > 200 || input.issue.includes("\\0")) {
+  if (typeof input.issue !== "string" || !input.issue.trim() || input.issue.length > 200 || input.issue.includes("\0")) {
     return { error: "issue must be a non-empty identifier of at most 200 characters without NUL bytes" };
   }
   return { issue: input.issue };
@@ -832,7 +832,6 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
     if (request.params.name === "studio_issue_progress" || request.params.name === "studio_start_issue") {
       const parsed = validateStudioIssueInput(request.params.arguments);
       if (parsed.error) return toolError("INVALID_ARGUMENT", parsed.error);
-      const command = request.params.name === "studio_issue_progress" ? "issue progress" : "board start";
       return runCli([...(request.params.name === "studio_issue_progress" ? ["issue", "progress"] : ["board", "start"]), parsed.issue, "--json"], DEFAULT_TIMEOUT_MS);
     }
     if (request.params.name.startsWith("project_memory_")) {
