@@ -102,6 +102,19 @@ function patchServer() {
     'create_github closing',
   );
 
+  content = replaceOnce(
+    content,
+    'return wrap(() => this.client.listGitHubAppRepositories(id));',
+    "return wrap(async () => { const ghApps = await this.client.listGitHubApps(); const ghApp = (Array.isArray(ghApps) ? ghApps : []).find((a) => a && (String(a.id) === String(id) || a.uuid === String(id))); if (!ghApp || ghApp.is_public) { throw new Error('GitHub App is public; repository and branch listing require a private GitHub App installation.'); } return this.client.listGitHubAppRepositories(id); });",
+    'github_apps list_repos public app guard',
+  );
+  content = replaceOnce(
+    content,
+    'return wrap(() => this.client.listGitHubAppBranches(id, args.owner, args.repo));',
+    "return wrap(async () => { const ghApps = await this.client.listGitHubApps(); const ghApp = (Array.isArray(ghApps) ? ghApps : []).find((a) => a && (String(a.id) === String(id) || a.uuid === String(id))); if (!ghApp || ghApp.is_public) { throw new Error('GitHub App is public; repository and branch listing require a private GitHub App installation.'); } return this.client.listGitHubAppBranches(id, args.owner, args.repo); });",
+    'github_apps list_branches public app guard',
+  );
+
   fs.writeFileSync(file, `${MARKER}\n${content}`);
   return { file, status: 'patched' };
 }
