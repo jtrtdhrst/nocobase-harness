@@ -12,7 +12,17 @@ function decodeToolResult(result, command) {
   if (!entry?.text) throw new Error(`${command}: MCP returned no text content`);
   const payload = JSON.parse(entry.text);
   if (payload.exitCode !== 0) {
-    throw new Error(`${command}: exit ${payload.exitCode}${payload.stderr ? `: ${payload.stderr}` : ""}`);
+    let cliFailure = "";
+    try {
+      const envelope = JSON.parse(payload.stdout);
+      if (!envelope.ok && envelope.error?.message) {
+        cliFailure = [envelope.error.code, envelope.error.message].filter(Boolean).join(": ");
+      }
+    } catch {
+      // The command may fail before nb-studio returns its JSON envelope.
+    }
+    const details = [cliFailure, payload.stderr?.trim()].filter(Boolean).join(" | ");
+    throw new Error(`${command}: exit ${payload.exitCode}${details ? `: ${details}` : ""}`);
   }
   return payload;
 }
@@ -166,6 +176,8 @@ async function main() {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((tool) => tool.name), [
       "run",
+      "studio_docs",
+      "studio_overview",
       "project_memory_list",
       "project_memory_read",
       "project_memory_create",
@@ -186,21 +198,39 @@ async function main() {
       ["project", "list", "--json"],
       ["issue", "search", "--limit", "1", "--json"],
     ];
-    let crmProjectId;
+    if (commands.length) {
+      const docs = decodeToolResult(await client.callTool({
+        name: "studio_docs",
+        arguments: { topic: ["issue"] },
+      }), "studio_docs issue");
+      assert.ok(docs.stdout.length > 0, "Studio must return issue command documentation");
+      console.log("PASS studio_docs issue");
+
+      const overview = decodeMemoryResult(await client.callTool({ name: "studio_overview", arguments: {} }), "studio_overview");
+      assert.equal(overview.ok, true, JSON.stringify(overview.checks));
+      assert.equal(overview.checks.length, 6);
+      console.log("PASS studio_overview identity/projects/issues/agents/runtimes/project-manager");
+    }
+    const e2eProjectName = process.env.NB_STUDIO_E2E_PROJECT_NAME || "Legal AI First";
+    let e2eProjectId;
+    let availableProjectNames = [];
     for (const args of commands) {
       const command = args.join(" ");
       const payload = decodeToolResult(await client.callTool({ name: "run", arguments: { args } }), command);
       if (args[0] === "project" && args[1] === "list") {
         const projects = JSON.parse(payload.stdout).result?.data || [];
-        crmProjectId = projects.find((project) => project.name === "NocoBase CRM")?.id;
+        availableProjectNames = projects.map((project) => project.name).filter(Boolean);
+        e2eProjectId = projects.find((project) => project.name === e2eProjectName)?.id;
       }
       console.log(`PASS ${command}`);
     }
     if (process.env.NB_STUDIO_E2E_MEMORY_ONLY === "1") console.log("SKIP live nb-studio CLI checks (memory-only mode)");
     await exerciseMemoryCrud(client, workspaceRoot);
     if (commands.length) {
-      if (!crmProjectId) throw new Error("NocoBase CRM project was not found by project list");
-      await exerciseKnowledgeCrud(client, crmProjectId);
+      if (!e2eProjectId) {
+        throw new Error(`Studio project "${e2eProjectName}" was not found; available projects: ${availableProjectNames.join(", ") || "none"}`);
+      }
+      await exerciseKnowledgeCrud(client, e2eProjectId);
     }
     const parallelCommands = process.env.NB_STUDIO_E2E_MEMORY_ONLY === "1" ? [] : [
       ["whoami", "--json"],
