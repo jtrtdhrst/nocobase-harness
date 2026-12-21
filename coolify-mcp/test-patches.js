@@ -29,4 +29,9 @@ assert.match(client, /a\.name === deployment\.application_name/);
 assert.match(server, /create_github requires a private GitHub App installation/);
 assert.match(server, /Use create_public for public repositories\./);
 
+assert.match(server, /GitHub App is public; repository and branch listing require a private GitHub App installation\./);
+assert.match(server, /const ghApps = await this\.client\.listGitHubApps\(\);/);
+assert.match(server, /return this\.client\.listGitHubAppRepositories\(id\);/);
+assert.match(server, /return this\.client\.listGitHubAppBranches\(id, args\.owner, args\.repo\);/);
+
 console.log('E2E PASS — upstream patches verified in installed coolify-mcp 3.10.2');
