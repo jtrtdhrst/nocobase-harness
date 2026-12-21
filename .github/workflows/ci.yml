@@ -83,6 +83,24 @@ jobs:
       - name: Test Coolify MCP tool catalog
         run: npm test
         working-directory: coolify-mcp
+      - name: Build Coolify MCP image
+        run: docker build --tag coolify-mcp:ci coolify-mcp
+      - name: Start Coolify MCP HTTP container for gateway E2E
+        run: |
+          docker run --detach --rm --name coolify-mcp-e2e -p 127.0.0.1:18081:8000 \
+            -e COOLIFY_BASE_URL=http://127.0.0.1:9 \
+            -e COOLIFY_ACCESS_TOKEN=ci-placeholder \
+            -e MCP_PUBLIC_URL=https://mcp-coolify.example.com \
+            -e PORT=8000 \
+            coolify-mcp:ci
+      - name: Test Coolify MCP HTTP container
+        env:
+          COOLIFY_MCP_E2E_URL: http://127.0.0.1:18081
+        run: node test-http.js
+        working-directory: coolify-mcp
+      - name: Stop Coolify MCP HTTP container
+        if: always()
+        run: docker rm -f coolify-mcp-e2e || true
       - name: Install Studio MCP dependencies
         run: npm ci
         working-directory: nocobase-studio-mcp

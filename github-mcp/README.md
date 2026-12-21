@@ -1,1 +1,64 @@
-IyBHaXRIdWIgTUNQCgpSZW1vdGUgU3RyZWFtYWJsZSBIVFRQIE1DUCBzZXJ2ZXIgZm9yIHRoZSBHaXRIdWIgcGxhdGZvcm0uIE5vIGNvZGUgaXMgdmVuZG9yZWQgaGVyZTsgdGhlIGVuZHBvaW50IGlzIHRoZSBkZXBsb3ltZW50LgoKIyMgRW5kcG9pbnQKCmBodHRwczovL21jcC1naXRodWIua29tcGFzemJpb3Jlay5wbC9tY3BgCgpQcm90ZWN0ZWQgYnkgQ2xvdWRmbGFyZSBBY2Nlc3MuIFRoZSBPcGVuQ29kZSBjb25maWcgc2VuZHMgYSBDbG91ZGZsYXJlIEFjY2VzcyBzZXJ2aWNlIHRva2VuIGluIHRoZSBoZWFkZXJzIGBDRi1BY2Nlc3MtQ2xpZW50LUlkYCBhbmQgYENGLUFjY2Vzcy1DbGllbnQtU2VjcmV0YCAodmFsdWVzIGFyZSBzZWNyZXRzIGFuZCBsaXZlIG9ubHkgaW4gdGhlIGxvY2FsIE9wZW5Db2RlIGNvbmZpZykuCgojIyBBcmNoaXRlY3R1cmUKCkNsaWVudCAtPiBDbG91ZGZsYXJlIEFjY2VzcyAtPiBjbG91ZGZsYXJlZCB0dW5uZWwgYDQ2Y2E3NDMzLTMwZTMtNDQwYy1iNjc5LTg1MDQ0MjRkZjExNGAgLT4gVHJhZWZpayAoYGNvb2xpZnktcHJveHlgLCBwb3J0IDgwKSAtPiBuZ2lueCBhdXRoLXByb3h5IC0+IGBnaXRodWItbWNwLXNlcnZlciBodHRwYCAocG9ydCA4MDgyKS4KCi0gVHVubmVsIGluZ3Jlc3MgaXMgKipyZW1vdGVseSBtYW5hZ2VkKiogKENsb3VkZmxhcmUgZGFzaGJvYXJkL0FQSSk6IGBtY3AtZ2l0aHViLmtvbXBhc3piaW9yZWsucGxgIC0+IGBodHRwOi8vMTI3LjAuMC4xOjgwYCB3aXRoIGBodHRwSG9zdEhlYWRlcjogZ2l0aHViLW1jcC40Ni4yMDUuMjA0LjYuc3NsaXAuaW9gLiBBIGxvY2FsIGB+Ly5jbG91ZGZsYXJlZC8qLnltbGAgaW5ncmVzcyBpcyBpZ25vcmVkIGZvciB0aGlzIHR1bm5lbC4KLSBEZXBsb3llZCBhcyB0aGUgQ29vbGlmeSBhcHBsaWNhdGlvbiBgZ2l0aHViLW1jcC1jb21wb3NlYCAocHJvamVjdCBgaW5mcmFgLCBidWlsZCBwYWNrICoqZG9ja2VyIGNvbXBvc2UqKikgZnJvbSB0aGlzIHJlcG9zaXRvcnk6IGBnaXRodWItbWNwL2RvY2tlci1jb21wb3NlLnlhbWxgIG9uIGBtYWluYC4gQSBwdXNoIHRvIGBtYWluYCBmaXJlcyB0aGUgR2l0SHViIHdlYmhvb2sgYW5kIENvb2xpZnkgcmVkZXBsb3lzIHRoZSBzdGFjay4KICAtIGBnaXRodWItbWNwYDogYGdoY3IuaW8vZ2l0aHViL2dpdGh1Yi1tY3Atc2VydmVyOmxhdGVzdGAsIGNvbW1hbmQgYGh0dHAgLS1wb3J0IDgwODIgLS1saXN0ZW4taG9zdCAwLjAuMC4wYCwgYEdJVEhVQl9UT09MU0VUUz1hbGxgLgogIC0gYGF1dGgtcHJveHlgOiBgbmdpbng6YWxwaW5lYCwgaW5qZWN0cyBgQXV0aG9yaXphdGlvbjogQmVhcmVyICRHSVRIVUJfUEVSU09OQUxfQUNDRVNTX1RPS0VOYCB0b3dhcmQgdGhlIE1DUCBzZXJ2ZXIsIHNvIHRoZSB0b2tlbiBuZXZlciByZWFjaGVzIHRoZSBjbGllbnQuCi0gQ29vbGlmeSBwYXNzZXMgdGhlIGFwcGxpY2F0aW9uIGVudmlyb25tZW50IHZhcmlhYmxlcyB0byBldmVyeSBzZXJ2aWNlIG9mIHRoZSBzdGFjayBhcyBhbiBgZW52X2ZpbGVgOyB0aGUgY29tcG9zZSBmaWxlIGRvZXMgbm90IGRlY2xhcmUgdGhlIHRva2VuIGl0c2VsZi4KLSBUcmFlZmlrIHJvdXRpbmcgbGFiZWxzIGFyZSBnZW5lcmF0ZWQgYnkgQ29vbGlmeSBmcm9tIHRoZSBhcHBsaWNhdGlvbiBkb21haW4gKGBodHRwOi8vZ2l0aHViLW1jcC40Ni4yMDUuMjA0LjYuc3NsaXAuaW9gKTsgdGhlIGNvbXBvc2UgZmlsZSBkZWZpbmVzIG5vbmUuCgojIyBUb2tlbgoKYEdJVEhVQl9QRVJTT05BTF9BQ0NFU1NfVE9LRU5gIGlzIGEgQ29vbGlmeSBlbnZpcm9ubWVudCB2YXJpYWJsZSBvZiB0aGUgYGdpdGh1Yi1tY3AtY29tcG9zZWAgYXBwbGljYXRpb24gKG5ldmVyIGNvbW1pdHRlZCB0byB0aGlzIHJlcG9zaXRvcnkpLiBJdCBpcyBhIGZpbmUtZ3JhaW5lZCBQQVQgcmVzdHJpY3RlZCB0bzoKCi0gYGp0cnRkaHJzdC9ub2NvYmFzZS1jcm1gCi0gYGp0cnRkaHJzdC9ub2NvYmFzZS1oYXJuZXNzYAoKUHJpdmF0ZSByZXBvc2l0b3JpZXMgb3V0c2lkZSB0aGlzIGFsbG93bGlzdCByZXR1cm4gYDQwNCBOb3QgRm91bmRgOyB1c2VyLXNjb3BlZCBlbmRwb2ludHMgcmV0dXJuIGA0MDMgUmVzb3VyY2Ugbm90IGFjY2Vzc2libGUgYnkgcGVyc29uYWwgYWNjZXNzIHRva2VuYC4gUHVibGljIHJlcG9zaXRvcmllcyByZW1haW4gcmVhZGFibGUsIGFzIHdpdGggYW55IHVuYXV0aGVudGljYXRlZCBHaXRIdWIgY2xpZW50LgoKIyMgQ29uZmlndXJhdGlvbiBzaGFwZQoKYGBganNvbgp7CiAgImdpdGh1Yi1tY3AiOiB7CiAgICAidHlwZSI6ICJyZW1vdGUiLAogICAgInVybCI6ICJodHRwczovL21jcC1naXRodWIua29tcGFzemJpb3Jlay5wbC9tY3AiLAogICAgImhlYWRlcnMiOiB7CiAgICAgICJDRi1BY2Nlc3MtQ2xpZW50LUlkIjogIjxmcm9tIHNlY3JldCBzdG9yZT4iLAogICAgICAiQ0YtQWNjZXNzLUNsaWVudC1TZWNyZXQiOiAiPGZyb20gc2VjcmV0IHN0b3JlPiIKICAgIH0KICB9Cn0KYGBgCgojIyBCdWlsZAoKTm90aGluZyB0byBidWlsZCBsb2NhbGx5OiBDb29saWZ5IGRlcGxveXMgYGdpdGh1Yi1tY3AvZG9ja2VyLWNvbXBvc2UueWFtbGAgZnJvbSBgbWFpbmAuIFRoZSBPcGVuQ29kZSBjbGllbnQgb25seSBuZWVkcyB0aGUgY29uZmlndXJhdGlvbiBzaG93biBhYm92ZS4KCiMjIENhcGFiaWxpdGllcwoKOTYgdG9vbHMgY292ZXJpbmcgcmVwb3NpdG9yaWVzLCBmaWxlIGNvbnRlbnRzLCBpc3N1ZXMsIHB1bGwgcmVxdWVzdHMgYW5kIHJldmlld3MsIGFjdGlvbnMsIHByb2plY3RzLCBkaXNjdXNzaW9ucyBhbmQgc2VhcmNoLgoKIyMgRTJFIHN0YXR1cyAoMjAyNi0xMi0xOSwgYWZ0ZXIgdGhlIG1pZ3JhdGlvbiB0byB0aGUgQ29vbGlmeSBhcHBsaWNhdGlvbikKCi0gRnVsbCBjaGFpbiB0aHJvdWdoIHRoZSBwdWJsaWMgZW5kcG9pbnQ6IE1DUCBgaW5pdGlhbGl6ZWAgcmV0dXJucyAyMDAgd2l0aCBjYXBhYmlsaXRpZXMuCi0gYGdldF9tZWAgcmV0dXJucyB0aGUgYXV0aGVudGljYXRlZCBpZGVudGl0eS4KLSBgc2VhcmNoX3JlcG9zaXRvcmllc2AgcmV0dXJucyBzdHJ1Y3R1cmVkIHJlc3VsdHMgYW5kIHBhZ2luYXRlcyBjb3JyZWN0bHkgKHBhZ2VzIDEgYW5kIDIgZGlzam9pbnQpLgotIGBsaXN0X2lzc3Vlc2AgcmV0dXJucyBgeyBpc3N1ZXMsIHBhZ2VJbmZvLCB0b3RhbENvdW50IH1gIGZvciB0aGUgYWxsb3dsaXN0ZWQgcmVwb3MuCi0gYGdldF9maWxlX2NvbnRlbnRzYCByZXR1cm5zIGNvbnRlbnQgZm9yIHRoZSBhbGxvd2xpc3RlZCByZXBvczsgcHJpdmF0ZSByZXBvc2l0b3JpZXMgb3V0c2lkZSB0aGUgYWxsb3dsaXN0IHJldHVybiBhIGNsZWFuIGA0MDQgTm90IEZvdW5kYC4KLSBgbGlzdF9ub3RpZmljYXRpb25zYCBpcyByZWplY3RlZCB3aXRoIGA0MDNgICh0aGUgdG9rZW4gaGFzIG5vIHVzZXIgcGVybWlzc2lvbnMpLgotIE5vIHJhdGUtbGltaXQgdG9vbCBpcyBleHBvc2VkIGJ5IHRoaXMgc2VydmVyLgo=
+# GitHub MCP
+
+Remote Streamable HTTP MCP server for the GitHub platform. No code is vendored here; the endpoint is the deployment.
+
+## Endpoint
+
+`https://mcp-github.kompaszbiorek.pl/mcp`
+
+Protected by Cloudflare Access. The OpenCode config sends a Cloudflare Access service token in the headers `CF-Access-Client-Id` and `CF-Access-Client-Secret` (values are secrets and live only in the local OpenCode config).
+
+## Architecture
+
+Client -> Cloudflare Access -> cloudflared tunnel `46ca7433-30e3-440c-b679-8504424df114` -> Traefik (`coolify-proxy`, port 80) -> nginx auth-proxy -> `github-mcp-server http` (port 8082).
+
+- Tunnel ingress is **remotely managed** (Cloudflare dashboard/API): `mcp-github.kompaszbiorek.pl` -> `http://127.0.0.1:80` with `httpHostHeader: github-mcp.46.205.204.6.sslip.io`. A local `~/.cloudflared/*.yml` ingress is ignored for this tunnel.
+- Deployed as the Coolify application `github-mcp-compose` (project `infra`, build pack **docker compose**) from this repository: `github-mcp/docker-compose.yaml` on `main`. A push to `main` fires the GitHub webhook and Coolify redeploys the stack.
+  - `github-mcp`: `ghcr.io/github/github-mcp-server:v2.4.1`, command `http --port 8082 --listen-host 0.0.0.0`, `GITHUB_TOOLSETS=all`.
+  - `auth-proxy`: `nginx:alpine`, injects `Authorization: Bearer $GITHUB_PERSONAL_ACCESS_TOKEN` toward the MCP server, so the token never reaches the client, and serves `/healthz` with the deployed Coolify `SOURCE_COMMIT`.
+- Coolify passes the application environment variables to every service of the stack as an `env_file`; the compose file does not declare the token itself.
+- Traefik routing labels are generated by Coolify from the application domain (`http://github-mcp.46.205.204.6.sslip.io`); the compose file defines none.
+
+## Token
+
+`GITHUB_PERSONAL_ACCESS_TOKEN` is a Coolify environment variable of the `github-mcp-compose` application (never committed to this repository). It is a fine-grained PAT restricted to:
+
+- `jtrtdhrst/nocobase-crm`
+- `jtrtdhrst/nocobase-harness`
+
+Private repositories outside this allowlist return `404 Not Found`; user-scoped endpoints return `403 Resource not accessible by personal access token`. Public repositories remain readable, as with any unauthenticated GitHub client.
+
+## Configuration shape
+
+```json
+{
+  "github-mcp": {
+    "type": "remote",
+    "url": "https://mcp-github.kompaszbiorek.pl/mcp",
+    "headers": {
+      "CF-Access-Client-Id": "<from secret store>",
+      "CF-Access-Client-Secret": "<from secret store>"
+    }
+  }
+}
+```
+
+## Build
+
+Nothing to build locally: Coolify deploys `github-mcp/docker-compose.yaml` from `main`. The OpenCode client only needs the configuration shown above.
+
+## Capabilities
+
+96 tools covering repositories, file contents, issues, pull requests and reviews, actions, projects, discussions and search.
+
+## E2E status (2026-12-21)
+
+- Compose config validation and catalog E2E run in CI (`github-mcp/e2e-http.js` against the pinned `v2.4.1` container; >=90 tools with valid schemas).
+- `/healthz` reports `{"ok":true,"service":"github-mcp","commit":"<SOURCE_COMMIT>"}` so the post-deploy live workflow can wait for the merged `main` commit before probing the MCP endpoint.
+- Full chain through the public endpoint: MCP `initialize` returns 200 with capabilities.
+- `get_me` returns the authenticated identity.
+- `search_repositories` returns structured results and paginates correctly (pages 1 and 2 disjoint).
+- `list_issues` returns `{ issues, pageInfo, totalCount }` for the allowlisted repos.
+- `get_file_contents` returns content for the allowlisted repos; private repositories outside the allowlist return a clean `404 Not Found`.
+- `list_notifications` is rejected with `403` (the token has no user permissions).
+- No rate-limit tool is exposed by this server.

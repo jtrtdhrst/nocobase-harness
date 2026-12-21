@@ -17,6 +17,10 @@ services:
       NGINX_TEMPLATE: |
         server {
             listen 80;
+            location = /healthz {
+                default_type application/json;
+                return 200 '{"ok":true,"service":"github-mcp","commit":"__SOURCE_COMMIT__"}';
+            }
             location / {
                 proxy_pass http://github-mcp:8082;
                 proxy_http_version 1.1;
@@ -27,7 +31,13 @@ services:
                 proxy_send_timeout 1h;
             }
         }
-    command: ["/bin/sh", "-c", "printf '%s' \"$$NGINX_TEMPLATE\" > /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'"]
+    command: ["/bin/sh", "-c", "printf '%s' \"$$NGINX_TEMPLATE\" | sed \"s/__SOURCE_COMMIT__/$${SOURCE_COMMIT:-unknown}/g\" > /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
     depends_on:
       - github-mcp
     restart: unless-stopped

@@ -19,6 +19,26 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Probe deployed GitHub MCP
+        run: node github-mcp/e2e-live.js
+        env:
+          GITHUB_MCP_E2E_URL: ${{ vars.MCP_GITHUB_E2E_URL }}
+          GITHUB_MCP_CF_ACCESS_CLIENT_ID: ${{ secrets.MCP_GITHUB_CF_ACCESS_CLIENT_ID }}
+          GITHUB_MCP_CF_ACCESS_CLIENT_SECRET: ${{ secrets.MCP_GITHUB_CF_ACCESS_CLIENT_SECRET }}
+          E2E_REQUIRE_LIVE: "1"
+          E2E_EXPECT_COMMIT: ${{ github.event_name == 'push' && github.sha || '' }}
+          E2E_DEPLOY_TIMEOUT_MS: "900000"
+
+      - name: Probe deployed Coolify MCP
+        run: node coolify-mcp/e2e-live.js
+        env:
+          COOLIFY_MCP_E2E_URL: ${{ vars.COOLIFY_MCP_E2E_URL }}
+          COOLIFY_MCP_CF_ACCESS_CLIENT_ID: ${{ secrets.COOLIFY_MCP_CF_ACCESS_CLIENT_ID }}
+          COOLIFY_MCP_CF_ACCESS_CLIENT_SECRET: ${{ secrets.COOLIFY_MCP_CF_ACCESS_CLIENT_SECRET }}
+          E2E_REQUIRE_LIVE: "1"
+          E2E_EXPECT_COMMIT: ${{ github.event_name == 'push' && github.sha || '' }}
+          E2E_DEPLOY_TIMEOUT_MS: "900000"
+
       - name: Probe deployed MCP and NocoBase
         run: npm run e2e:live
         env:

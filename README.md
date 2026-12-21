@@ -41,7 +41,7 @@ Each MCP server used with this harness has its own directory, with configuration
 | Directory | Server | Transport |
 | --- | --- | --- |
 | `nocobase-studio-mcp/` | NocoBase Studio CLI bridge (`nb-studio` via WSL) | stdio |
-| `coolify-mcp/` | Coolify infrastructure API | stdio |
+| `coolify-mcp/` | Coolify infrastructure API | remote HTTP (Cloudflare Access) + stdio |
 | `github-mcp/` | GitHub platform | remote HTTP (Cloudflare Access) |
 | `ubuntu-mcp/` | Ubuntu root shell (WSL) | stdio |
 
@@ -88,6 +88,11 @@ npm run e2e:live
 ## GitHub and Coolify
 
 Every change lands on `main` before a production deployment: branch, commit, push, pull request, merge. CI runs on pushes and pull requests, validates the Docker build and all MCP catalogs; CI itself does not deploy. A merge to `main` triggers the Coolify application `nocobase-harness` through the repository webhook; Coolify builds the Dockerfile, starts a new container and exposes it through Traefik. The `E2E live` workflow starts on the same push, waits for `/healthz` to report the merged commit SHA and then verifies the deployed MCP endpoint. A failed Coolify build or a deployment that stalls on an older commit fails the live workflow.
+
+Two more Coolify applications auto-deploy from `main` through the same webhook and are validated live on every push:
+
+- `coolify-mcp` (`zqpgkpsb7tbsvk4hyuuc0ygv`, base `/coolify-mcp`): public endpoint `https://mcp-coolify.kompaszbiorek.pl/mcp` behind Cloudflare Access, `/healthz` reports `SOURCE_COMMIT`; `coolify-mcp/e2e-live.js` waits for the merged commit and calls the live Coolify tools.
+- `github-mcp-compose` (`u1s2ofknndfsjcfdq228kw8u`, compose `github-mcp/docker-compose.yaml`): public endpoint `https://mcp-github.kompaszbiorek.pl/mcp` behind Cloudflare Access, nginx `auth-proxy` `/healthz` reports `SOURCE_COMMIT`; `github-mcp/e2e-live.js` waits for the merged commit and calls the live GitHub tools.
 
 `main` is protected by the `main-production` ruleset: pull request required, the `verify` status check must pass, no approvals are required (the PR author may merge right after CI), force-pushes and branch deletion are blocked. The GitHub hook secret must match the Coolify app's manual GitHub webhook secret; on mismatch deliveries fail with HTTP 401 and the deployment is silently skipped.
 
