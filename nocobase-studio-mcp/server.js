@@ -555,7 +555,7 @@ async function studioOverview(runCli) {
     } catch {
       response = undefined;
     }
-      const commandOk = processResult.exitCode === 0 && response !== undefined && response?.ok !== false;
+      const commandOk = processResult.exitCode === 0 && response !== null && typeof response === "object" && response?.ok === true;
     checks.push({
       name,
       args,

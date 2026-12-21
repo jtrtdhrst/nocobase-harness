@@ -366,6 +366,24 @@ test("studio_overview reads each operations section sequentially and keeps parti
   ]);
 });
 
+test("studio_overview does not treat invalid JSON envelopes as healthy", async () => {
+  let invocation = 0;
+  const options = {
+    platform: "linux",
+    env: {},
+    execFileImpl: (_file, _args, _execOptions, callback) => {
+      invocation += 1;
+      const output = invocation === 1 ? "null" : JSON.stringify({ ok: true, result: { data: [] } });
+      callback(null, Buffer.from(output, "utf8"), Buffer.alloc(0));
+    },
+  };
+  const result = parseResult(await callTool(options, "studio_overview"));
+  assert.equal(result.ok, false);
+  assert.equal(result.checks[0].ok, false);
+  assert.equal(result.checks[1].ok, true);
+  assert.equal(invocation, 6);
+});
+
 test("project memory MCP tools complete create, read, update and delete on a task branch", async (t) => {
   const fixture = makeMemoryRepository();
   t.after(() => fs.rmSync(fixture.workspaceRoot, { recursive: true, force: true }));
