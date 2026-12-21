@@ -98,4 +98,6 @@ Two more Coolify applications auto-deploy from `main` through the same webhook a
 
 `main` is protected by the `main-production` ruleset: pull request required, the `verify` status check must pass, no approvals are required (the PR author may merge right after CI), force-pushes and branch deletion are blocked. The GitHub hook secret must match the Coolify app's manual GitHub webhook secret; on mismatch deliveries fail with HTTP 401 and the deployment is silently skipped.
 
+The GitHub push hook posts to `https://coolify-hooks.kompaszbiorek.pl/webhooks/source/github/events/manual`. Its secret must equal `manual_webhook_secret_github` on all three Coolify applications (`nocobase-harness`, `coolify-mcp`, `github-mcp-compose`). When the secrets diverge, every `main` delivery returns HTTP 401 `User authentication failed` and no deployment starts. Rotate the secret in the GitHub hook and all three applications together, then redeliver the failed `main` push (`POST /repos/jtrtdhrst/nocobase-harness/hooks/<hook-id>/deliveries/<delivery-id>/attempts`) or send a signed push payload for the current `main` SHA to queue the deployments again.
+
 After a merge the head branch is deleted: `delete_branch_on_merge` is enabled on the repository, so a merged PR leaves no stale branch behind. Never reuse a merged branch - start the next change from `main`.
