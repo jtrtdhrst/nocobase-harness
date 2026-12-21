@@ -17,6 +17,22 @@ const ENV_DIAGNOSTICS_COMMAND = [
   "printf 'ROOT_FILESYSTEM='; df -hP / | tail -n 1",
   "if command -v docker >/dev/null 2>&1; then printf 'DOCKER_CLI='; docker --version; if docker info --format 'DOCKER_SERVER={{.ServerVersion}}' 2>/dev/null; then :; else printf 'DOCKER_SERVER=unavailable\\n'; fi; else printf 'DOCKER_CLI=not-installed\\n'; fi",
 ].join("; ");
+const WSL_STARTUP_MAX_ATTEMPTS = 3;
+const WSL_STARTUP_RETRY_DELAY_MS = 1_000;
+const WSL_STARTUP_FAILURE_PATTERNS = [
+  /CreateProcessParseCommon:\d+: getpwnam\(/,
+  /CreateProcessParseCommon:\d+: getpwuid\(/,
+  /getpwnam\([^)]*\) failed \d+/,
+  /getpwuid\([^)]*\) failed \d+/,
+  /Wsl\/Service\//,
+  /WSL_E_USER_NOT_FOUND/,
+];
+
+function isWslStartupFailure(result) {
+  if (!result || result.exitCode === 0 || result.timedOut) return false;
+  const output = `${result.stderr || ""}\n${result.stdout || ""}`;
+  return WSL_STARTUP_FAILURE_PATTERNS.some((pattern) => pattern.test(output));
+}
 
 function resolveExecutable(env = process.env) {
   return {
@@ -58,8 +74,10 @@ function validateNoArgs(input) {
   return { ok: true };
 }
 
-function runCommand(execFileImpl, executable, command, timeout) {
-  return new Promise((resolve) => {
+function runCommand(execFileImpl, executable, command, timeout, retryOptions = {}) {
+  const maxAttempts = retryOptions.maxAttempts ?? WSL_STARTUP_MAX_ATTEMPTS;
+  const retryDelayMs = retryOptions.retryDelayMs ?? WSL_STARTUP_RETRY_DELAY_MS;
+  const attempt = (attemptsLeft) => new Promise((resolve) => {
     try {
       execFileImpl(
         executable.file,
@@ -80,6 +98,10 @@ function runCommand(execFileImpl, executable, command, timeout) {
             }
           }
           if (error && !result.stderr) result.stderr = error instanceof Error ? error.message : String(error);
+          if (attemptsLeft > 1 && isWslStartupFailure(result)) {
+            setTimeout(() => resolve(attempt(attemptsLeft - 1)), retryDelayMs);
+            return;
+          }
           resolve(textResult(result));
         },
       );
@@ -94,6 +116,7 @@ function runCommand(execFileImpl, executable, command, timeout) {
       );
     }
   });
+  return attempt(maxAttempts);
 }
 
 function hasUtf16LePattern(bytes) {
@@ -146,9 +169,10 @@ function textResult(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
 }
 
-function createServer({ execFileImpl = execFile, env = process.env } = {}) {
-  const server = new Server({ name: "ubuntu-root-mcp", version: "1.1.0" }, { capabilities: { tools: {} } });
+function createServer({ execFileImpl = execFile, env = process.env, retryDelayMs = WSL_STARTUP_RETRY_DELAY_MS } = {}) {
+  const server = new Server({ name: "ubuntu-root-mcp", version: "1.2.0" }, { capabilities: { tools: {} } });
   const executable = resolveExecutable(env);
+  const retryOptions = { retryDelayMs };
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
@@ -197,12 +221,12 @@ function createServer({ execFileImpl = execFile, env = process.env } = {}) {
     if (request.params.name === "inspect_environment") {
       const parsed = validateNoArgs(request.params.arguments);
       if (parsed.error) return textResult({ stdout: "", stderr: parsed.error, exitCode: 2, signal: null });
-      return runCommand(execFileImpl, executable, ENV_DIAGNOSTICS_COMMAND, INSPECT_TIMEOUT_MS);
+      return runCommand(execFileImpl, executable, ENV_DIAGNOSTICS_COMMAND, INSPECT_TIMEOUT_MS, retryOptions);
     }
     if (request.params.name !== "run_command") throw new Error("Unknown tool");
     const parsed = validateCallArgs(request.params.arguments);
     if (parsed.error) return textResult({ stdout: "", stderr: parsed.error, exitCode: 2, signal: null });
-    return runCommand(execFileImpl, executable, parsed.command, parsed.timeout);
+    return runCommand(execFileImpl, executable, parsed.command, parsed.timeout, retryOptions);
   });
 
   return server;
@@ -225,6 +249,7 @@ module.exports = {
   createServer,
   decodeProcessOutput,
   isTimedOut,
+  isWslStartupFailure,
   normalizeExitCode,
   resolveExecutable,
   validateCallArgs,

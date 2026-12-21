@@ -20,6 +20,22 @@ const MEMORY_WARNING_COUNT = 45;
 const MEMORY_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 const memoryLocks = new Map();
+const WSL_STARTUP_MAX_ATTEMPTS = 3;
+const WSL_STARTUP_RETRY_DELAY_MS = 1_000;
+const WSL_STARTUP_FAILURE_PATTERNS = [
+  /CreateProcessParseCommon:\d+: getpwnam\(/,
+  /CreateProcessParseCommon:\d+: getpwuid\(/,
+  /getpwnam\([^)]*\) failed \d+/,
+  /getpwuid\([^)]*\) failed \d+/,
+  /Wsl\/Service\//,
+  /WSL_E_USER_NOT_FOUND/,
+];
+
+function isWslStartupFailure(result) {
+  if (!result || result.exitCode === 0 || result.timedOut) return false;
+  const output = `${result.stderr || ""}\n${result.stdout || ""}`;
+  return WSL_STARTUP_FAILURE_PATTERNS.some((pattern) => pattern.test(output));
+}
 
 function resolveExecutable(platform, env) {
   const nbStudioPath = env.NB_STUDIO_WSL_PATH || env.NB_STUDIO_BIN || DEFAULT_NB_STUDIO_PATH;
@@ -570,12 +586,12 @@ async function studioOverview(runCli) {
   return textResult({ ok: checks.every((check) => check.ok), checks });
 }
 
-function createServer({ execFileImpl = execFile, platform = process.platform, env = process.env, cwd = process.cwd() } = {}) {
-  const server = new Server({ name: "nocobase-studio-mcp", version: "1.3.0" }, { capabilities: { tools: {} } });
+function createServer({ execFileImpl = execFile, platform = process.platform, env = process.env, cwd = process.cwd(), retryDelayMs = WSL_STARTUP_RETRY_DELAY_MS } = {}) {
+  const server = new Server({ name: "nocobase-studio-mcp", version: "1.4.0" }, { capabilities: { tools: {} } });
   const executable = resolveExecutable(platform, env);
   let wslQueue = Promise.resolve();
   const runCli = (args, timeout) => {
-    const invoke = () => new Promise((resolve) => {
+    const attempt = (attemptsLeft) => new Promise((resolve) => {
       try {
         execFileImpl(
           executable.file,
@@ -594,6 +610,10 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
               if (!result.stderr) result.stderr = `Command timed out after ${timeout} ms${error.signal ? ` (${error.signal})` : ""}`;
             }
             if (error && !result.stderr) result.stderr = error.message;
+            if (platform === "win32" && attemptsLeft > 1 && isWslStartupFailure(result)) {
+              setTimeout(() => resolve(attempt(attemptsLeft - 1)), retryDelayMs);
+              return;
+            }
             resolve(textResult(result));
           },
         );
@@ -601,6 +621,7 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
         resolve(textResult({ stdout: "", stderr: error instanceof Error ? error.message : String(error), exitCode: 1, signal: null }));
       }
     });
+    const invoke = () => attempt(WSL_STARTUP_MAX_ATTEMPTS);
     if (platform !== "win32") return invoke();
     const result = wslQueue.then(invoke, invoke);
     wslQueue = result.then(() => undefined, () => undefined);
@@ -679,4 +700,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createServer, decodeProcessOutput, isTimedOut, normalizeExitCode, resolveExecutable, validateCallArgs };
+module.exports = { createServer, decodeProcessOutput, isTimedOut, isWslStartupFailure, normalizeExitCode, resolveExecutable, validateCallArgs };

@@ -609,3 +609,58 @@ test("Knowledge MCP tools reject missing versions, unsafe values and oversized c
   assert.equal(oversized.isError, true);
   assert.match(parseResult(oversized).error.message, /at most 16384 bytes/);
 });
+
+test("retries when WSL fails before nb-studio starts", async () => {
+  let calls = 0;
+  const result = await callRun(
+    {
+      platform: "win32",
+      retryDelayMs: 0,
+      env: { NB_STUDIO_WSL_PATH: "/home/milos/bin/nb-studio" },
+      execFileImpl: (_file, _args, _options, callback) => {
+        calls += 1;
+        if (calls === 1) {
+          const error = new Error("Command failed");
+          error.code = 1;
+          callback(
+            error,
+            Buffer.alloc(0),
+            Buffer.from("<3>WSL (2 - Relay) ERROR: CreateProcessParseCommon:996: getpwnam(milos) failed 5", "utf16le"),
+          );
+          return;
+        }
+        callback(null, Buffer.from('{"ok":true}', "utf8"), Buffer.alloc(0));
+      },
+    },
+    { args: ["whoami", "--json"] },
+  );
+
+  assert.equal(calls, 2);
+  assert.deepEqual(parseResult(result), { stdout: '{"ok":true}', stderr: "", exitCode: 0, signal: null });
+});
+
+test("does not retry an nb-studio failure after the process started", async () => {
+  let calls = 0;
+  const result = await callRun(
+    {
+      platform: "win32",
+      retryDelayMs: 0,
+      env: { NB_STUDIO_WSL_PATH: "/home/milos/bin/nb-studio" },
+      execFileImpl: (_file, _args, _options, callback) => {
+        calls += 1;
+        const error = new Error("command exited with status 4");
+        error.code = 4;
+        callback(error, Buffer.from("", "utf8"), Buffer.from("getpwnam not found in report", "utf8"));
+      },
+    },
+    { args: ["whoami", "--json"] },
+  );
+
+  assert.equal(calls, 1);
+  assert.deepEqual(parseResult(result), {
+    stdout: "",
+    stderr: "getpwnam not found in report",
+    exitCode: 4,
+    signal: null,
+  });
+});
