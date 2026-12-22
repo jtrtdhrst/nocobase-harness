@@ -12,17 +12,45 @@ const pollMs = Number(process.env.E2E_DEPLOY_POLL_MS || 10000);
 const timeoutMs = Number(process.env.E2E_DEPLOY_TIMEOUT_MS || 900000);
 const probeAttempts = Number(process.env.E2E_PROBE_ATTEMPTS || 4);
 const probeRetryMs = Number(process.env.E2E_PROBE_RETRY_MS || 5000);
-const cfHeaders = {};
-if (process.env.COOLIFY_MCP_CF_ACCESS_CLIENT_ID) {
-  cfHeaders['CF-Access-Client-Id'] = process.env.COOLIFY_MCP_CF_ACCESS_CLIENT_ID;
-}
-if (process.env.COOLIFY_MCP_CF_ACCESS_CLIENT_SECRET) {
-  cfHeaders['CF-Access-Client-Secret'] = process.env.COOLIFY_MCP_CF_ACCESS_CLIENT_SECRET;
-}
+
 const authToken = process.env.COOLIFY_MCP_E2E_TOKEN || 'coolify-live-e2e-token';
 
 let nextId = 1;
 let sessionId = null;
+
+function targetProfile(targetUrl = coolifyUrl) {
+  const host = endpoint(targetUrl).hostname.toLowerCase();
+  if (host.startsWith('mcp-nocobase.')) return 'nocobase';
+  if (host.startsWith('coolify-mcp.')) return 'coolify';
+  return 'all';
+}
+
+function accessCredentialNames(targetUrl) {
+  const prefix = targetProfile(targetUrl) === 'nocobase' ? 'NOCOBASE_MCP' : 'COOLIFY_MCP';
+  return {
+    clientId: `${prefix}_CF_ACCESS_CLIENT_ID`,
+    clientSecret: `${prefix}_CF_ACCESS_CLIENT_SECRET`,
+  };
+}
+
+function cloudflareAccessHeaders(targetUrl = coolifyUrl, options = {}) {
+  const env = options.env || process.env;
+  const requireCredentials = options.requireCredentials ?? requireLive;
+  const names = accessCredentialNames(targetUrl);
+  const clientId = env[names.clientId];
+  const clientSecret = env[names.clientSecret];
+
+  if (requireCredentials && (!clientId || !clientSecret)) {
+    throw new Error(
+      `Missing Cloudflare Access service-token credentials for ${endpoint(targetUrl).hostname}; set ${names.clientId} and ${names.clientSecret}.`,
+    );
+  }
+
+  const headers = {};
+  if (clientId) headers['CF-Access-Client-Id'] = clientId;
+  if (clientSecret) headers['CF-Access-Client-Secret'] = clientSecret;
+  return headers;
+}
 
 function endpoint(targetUrl = coolifyUrl) {
   const parsed = new URL(targetUrl);
@@ -55,7 +83,7 @@ async function post(payload, targetUrl = coolifyUrl) {
     'content-type': 'application/json',
     authorization: `Bearer ${authToken}`,
     'mcp-protocol-version': PROTOCOL_VERSION,
-    ...cfHeaders,
+    ...cloudflareAccessHeaders(targetUrl),
   };
   if (sessionId) headers['mcp-session-id'] = sessionId;
   const response = await fetch(endpoint(targetUrl), {
@@ -93,6 +121,7 @@ async function waitForDeployedCommit(targetUrl = coolifyUrl) {
   if (!expectCommit) return;
   const parsed = endpoint(targetUrl);
   const healthUrl = new URL('/healthz', parsed);
+  const cfHeaders = cloudflareAccessHeaders(targetUrl);
   const deadline = Date.now() + timeoutMs;
   let last = 'no response';
   while (Date.now() < deadline) {
@@ -106,10 +135,16 @@ async function waitForDeployedCommit(targetUrl = coolifyUrl) {
           return body;
         }
         last = `service=${body.service} commit=${commit || 'missing'} tools=${body.tools}`;
+      } else if (response.status === 401 || response.status === 403) {
+        const names = accessCredentialNames(targetUrl);
+        throw new Error(
+          `Cloudflare Access rejected ${parsed.hostname} (HTTP ${response.status}); verify ${names.clientId} and ${names.clientSecret}.`,
+        );
       } else {
         last = `HTTP ${response.status}: ${text.slice(0, 200)}`;
       }
     } catch (error) {
+      if (error instanceof Error && error.message.startsWith('Cloudflare Access rejected ')) throw error;
       last = error instanceof Error ? error.message : String(error);
     }
     await new Promise((resolve) => setTimeout(resolve, pollMs));
@@ -120,13 +155,8 @@ async function waitForDeployedCommit(targetUrl = coolifyUrl) {
 async function runProbe(targetUrl = coolifyUrl) {
   const postToTarget = (payload) => post(payload, targetUrl);
   const call = (name, args) => callTool(name, args, targetUrl);
-  const host = endpoint(targetUrl).hostname.toLowerCase();
-  const profile = host.startsWith('coolify-mcp.')
-    ? 'coolify'
-    : host.startsWith('mcp-nocobase.')
-      ? 'nocobase'
-      : 'all';
-  const health = await (await fetch(new URL('/healthz', endpoint(targetUrl)), { headers: cfHeaders })).json();
+  const profile = targetProfile(targetUrl);
+  const health = await (await fetch(new URL('/healthz', endpoint(targetUrl)), { headers: cloudflareAccessHeaders(targetUrl) })).json();
   assert.equal(health.service, 'unified-mcp');
   assert.equal(health.profile, profile);
   const expectedTools = { coolify: 46, nocobase: 26, all: 72 }[profile];
@@ -207,7 +237,7 @@ async function runProbe(targetUrl = coolifyUrl) {
         authorization: `Bearer ${authToken}`,
         'mcp-protocol-version': PROTOCOL_VERSION,
         'mcp-session-id': sessionId,
-        ...cfHeaders,
+        ...cloudflareAccessHeaders(targetUrl),
       },
     }).catch(() => {});
   }
@@ -235,7 +265,11 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(`E2E FAIL â€” ${error instanceof Error ? error.stack || error.message : String(error)}`);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(`E2E FAIL â€” ${error instanceof Error ? error.stack || error.message : String(error)}`);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { accessCredentialNames, cloudflareAccessHeaders, targetProfile };
