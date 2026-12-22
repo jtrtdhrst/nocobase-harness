@@ -8,7 +8,7 @@ const { createHash, randomUUID } = require("node:crypto");
 
 const DEFAULT_NB_STUDIO_PATH = "/home/milos/.local/bin/nb-studio";
 const DEFAULT_TIMEOUT_MS = 60_000;
-const OVERVIEW_COMMAND_TIMEOUT_MS = 10_000;
+const OVERVIEW_COMMAND_TIMEOUT_MS = 30_000;
 const MAX_TIMEOUT_MS = 300_000;
 const MAX_ARGS = 128;
 const MAX_ARG_LENGTH = 8_192;
