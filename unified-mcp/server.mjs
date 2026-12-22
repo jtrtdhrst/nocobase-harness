@@ -94,6 +94,10 @@ function defaultUpstreamDefinitions() {
       env: {
         NOCOBASE_URL: process.env.NOCOBASE_URL || "https://nocobase-git-hooks.kompaszbiorek.pl",
         NOCOBASE_BASE_PATH: process.env.NOCOBASE_BASE_PATH || "/main",
+        NOCOBASE_API_KEY: process.env.NOCOBASE_API_KEY || process.env.NB_STUDIO_API_KEY || "",
+        NOCOBASE_USERNAME: process.env.NOCOBASE_USERNAME || "",
+        NOCOBASE_PASSWORD: process.env.NOCOBASE_PASSWORD || "",
+        NOCOBASE_TIMEOUT_MS: process.env.NOCOBASE_TIMEOUT_MS || "",
       },
     },
   ];

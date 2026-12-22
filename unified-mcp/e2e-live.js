@@ -12,12 +12,28 @@ const pollMs = Number(process.env.E2E_DEPLOY_POLL_MS || 10000);
 const timeoutMs = Number(process.env.E2E_DEPLOY_TIMEOUT_MS || 900000);
 const probeAttempts = Number(process.env.E2E_PROBE_ATTEMPTS || 4);
 const probeRetryMs = Number(process.env.E2E_PROBE_RETRY_MS || 5000);
-const cfHeaders = {};
-if (process.env.COOLIFY_MCP_CF_ACCESS_CLIENT_ID) {
-  cfHeaders['CF-Access-Client-Id'] = process.env.COOLIFY_MCP_CF_ACCESS_CLIENT_ID;
-}
-if (process.env.COOLIFY_MCP_CF_ACCESS_CLIENT_SECRET) {
-  cfHeaders['CF-Access-Client-Secret'] = process.env.COOLIFY_MCP_CF_ACCESS_CLIENT_SECRET;
+function accessHeaders(targetUrl) {
+  const host = endpoint(targetUrl).hostname.toLowerCase();
+  const prefix = host.startsWith('mcp-nocobase.')
+    ? 'NOCOBASE_MCP'
+    : host.startsWith('coolify-mcp.')
+      ? 'COOLIFY_MCP'
+      : null;
+  if (!prefix) return {};
+
+  const clientId = process.env[`${prefix}_CF_ACCESS_CLIENT_ID`];
+  const clientSecret = process.env[`${prefix}_CF_ACCESS_CLIENT_SECRET`];
+  assert.equal(Boolean(clientId), Boolean(clientSecret),
+    `${prefix} Cloudflare Access client ID and secret must be configured together`);
+  if (requireLive) {
+    assert.ok(clientId && clientSecret,
+      `${prefix} Cloudflare Access service token is required for live E2E`);
+  }
+  if (!clientId || !clientSecret) return {};
+  return {
+    'CF-Access-Client-Id': clientId,
+    'CF-Access-Client-Secret': clientSecret,
+  };
 }
 const authToken = process.env.COOLIFY_MCP_E2E_TOKEN || 'coolify-live-e2e-token';
 
@@ -55,7 +71,7 @@ async function post(payload, targetUrl = coolifyUrl) {
     'content-type': 'application/json',
     authorization: `Bearer ${authToken}`,
     'mcp-protocol-version': PROTOCOL_VERSION,
-    ...cfHeaders,
+    ...accessHeaders(targetUrl),
   };
   if (sessionId) headers['mcp-session-id'] = sessionId;
   const response = await fetch(endpoint(targetUrl), {
@@ -97,7 +113,7 @@ async function waitForDeployedCommit(targetUrl = coolifyUrl) {
   let last = 'no response';
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(healthUrl, { headers: cfHeaders });
+      const response = await fetch(healthUrl, { headers: accessHeaders(targetUrl) });
       const text = await response.text();
       if (response.ok) {
         const body = JSON.parse(text);
@@ -126,10 +142,11 @@ async function runProbe(targetUrl = coolifyUrl) {
     : host.startsWith('mcp-nocobase.')
       ? 'nocobase'
       : 'all';
-  const health = await (await fetch(new URL('/healthz', endpoint(targetUrl)), { headers: cfHeaders })).json();
+  const health = await (await fetch(new URL('/healthz', endpoint(targetUrl)), { headers: accessHeaders(targetUrl) })).json();
   assert.equal(health.service, 'unified-mcp');
   assert.equal(health.profile, profile);
   const expectedTools = { coolify: 46, nocobase: 26, all: 72 }[profile];
+  let harnessScenarioCount = 0;
   assert.equal(health.tools, expectedTools, `expected ${expectedTools} tools for profile ${profile}, got ${health.tools}`);
   assert.ok(Array.isArray(health.upstreams) && health.upstreams.length > 0);
   for (const upstream of health.upstreams) {
@@ -198,6 +215,19 @@ async function runProbe(targetUrl = coolifyUrl) {
     );
     const scenarios = JSON.parse(await call('harness__list_e2e_scenarios'));
     assert.ok(Array.isArray(scenarios) && scenarios.length >= 3);
+    assert.ok(
+      scenarios.every((scenario) => typeof scenario.description === 'string' && scenario.description.startsWith('GET ')),
+      'live E2E only runs registered read-only GET scenarios',
+    );
+    const scenarioResults = JSON.parse(await call('harness__run_all_e2e_scenarios'));
+    assert.ok(Array.isArray(scenarioResults), 'run_all_e2e_scenarios should return an array');
+    assert.equal(scenarioResults.length, scenarios.length,
+      `expected ${scenarios.length} scenario results, got ${scenarioResults.length}`);
+    for (const result of scenarioResults) {
+      assert.equal(result.ok, true,
+        `harness scenario ${result.name} failed: ${JSON.stringify(result.steps || result)}`);
+    }
+    harnessScenarioCount = scenarioResults.length;
   }
 
   if (sessionId) {
@@ -207,11 +237,11 @@ async function runProbe(targetUrl = coolifyUrl) {
         authorization: `Bearer ${authToken}`,
         'mcp-protocol-version': PROTOCOL_VERSION,
         'mcp-session-id': sessionId,
-        ...cfHeaders,
+        ...accessHeaders(targetUrl),
       },
     }).catch(() => {});
   }
-  console.log(`E2E PASS - unified-mcp profile ${profile}: ${tools.length} tools, commit ${health.commit || 'unknown'}`);
+  console.log(`E2E PASS - unified-mcp profile ${profile}: ${tools.length} tools, commit ${health.commit || 'unknown'}${profile === 'coolify' ? '' : `, ${harnessScenarioCount} read-only harness scenarios passed`}`);
 }
 
 async function main() {
