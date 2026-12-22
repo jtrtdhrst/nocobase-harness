@@ -32,6 +32,11 @@ const tools = [
     description: "Return the configured upstream environment token",
     inputSchema: { type: "object", properties: {} },
   },
+  {
+    name: "studio_overview",
+    description: "Return a simulated Studio overview",
+    inputSchema: { type: "object", properties: {} },
+  },
 ];
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
@@ -47,6 +52,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     return {
       content: [{ type: "text", text: process.env.TEST_UPSTREAM_TOKEN ?? "missing" }],
     };
+  }
+  if (name === "studio_overview") {
+    return { content: [{ type: "text", text: "studio-overview" }] };
   }
   return { isError: true, content: [{ type: "text", text: `unknown tool: ${name}` }] };
 });

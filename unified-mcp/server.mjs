@@ -415,12 +415,12 @@ class UpstreamManager {
       await this.refreshIndex();
       entry = this.index.get(prefixedName);
     }
-    // The ChatGPT NocoBase connector still calls the Studio bridge's original
-    // unprefixed names. Route those only when exactly one NocoBase/Studio
-    // upstream owns the name; keep the public tools/list catalog namespaced.
-    const dottedName = /^(nocobase|studio)\.(.+)$/.exec(prefixedName);
+    // Connector wrappers use dotted names; keep the public tools/list catalog namespaced.
+    // `colify.*` is the connector alias for the Coolify upstream.
+    const dottedName = /^(nocobase|studio|colify)\.(.+)$/.exec(prefixedName);
     if ((!entry || !isAllowed(entry)) && dottedName) {
-      const dottedEntry = this.index.get(`${dottedName[1]}__${dottedName[2]}`);
+      const dottedUpstream = dottedName[1] === "colify" ? "coolify" : dottedName[1];
+      const dottedEntry = this.index.get(`${dottedUpstream}__${dottedName[2]}`);
       if (dottedEntry && isAllowed(dottedEntry)) entry = dottedEntry;
     }
     if ((!entry || !isAllowed(entry)) && !dottedName && !prefixedName.includes("__")) {
