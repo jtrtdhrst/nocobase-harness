@@ -10,11 +10,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const MARKER = '/* coolify-mcp-harness-patch:v1 */';
 
 function resolveDistFile(relative) {
-  const packageRoot = path.resolve(process.cwd(), 'node_modules', '@masonator', 'coolify-mcp');
+  const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'node_modules', '@masonator', 'coolify-mcp');
   return path.join(packageRoot, 'dist', 'lib', relative);
 }
 

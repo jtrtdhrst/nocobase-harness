@@ -3,7 +3,7 @@
  * Unified MCP gateway: aggregates multiple MCP servers (stdio or Streamable HTTP)
  * behind one Streamable HTTP endpoint with namespaced tools (`upstream__tool`).
  *
- * Required configuration:
+ * Optional configuration (built-in Coolify + NocoBase + harness upstreams by default):
  *   UNIFIED_MCP_UPSTREAMS_JSON  JSON array of upstream definitions
  *   or UNIFIED_MCP_CONFIG       path to a JSON file containing that array
  *
@@ -22,6 +22,8 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -42,6 +44,7 @@ const MCP_PATH = process.env.UNIFIED_MCP_PATH || "/mcp";
 const AUTH_TOKEN = process.env.UNIFIED_MCP_TOKEN || "";
 const COMMIT = process.env.SOURCE_COMMIT || process.env.UNIFIED_MCP_COMMIT || null;
 
+const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 const ENV_PATTERN = /^\{env:([A-Za-z_][A-Za-z0-9_]*)\}$/;
 const ENV_INLINE_PATTERN = /\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g;
 
@@ -60,15 +63,43 @@ function resolveEnv(value) {
   return value;
 }
 
+function defaultUpstreamDefinitions() {
+  return [
+    {
+      name: "coolify",
+      transport: "stdio",
+      command: "node",
+      args: [resolve(MODULE_DIR, "node_modules", "@masonator", "coolify-mcp", "dist", "index.js")],
+      env: {
+        COOLIFY_BASE_URL: process.env.COOLIFY_BASE_URL || "http://127.0.0.1:8000",
+        COOLIFY_ACCESS_TOKEN: "{env:COOLIFY_ACCESS_TOKEN}",
+      },
+    },
+    {
+      name: "nocobase",
+      transport: "stdio",
+      command: "node",
+      args: [resolve(MODULE_DIR, "studio", "server.js")],
+    },
+    {
+      name: "harness",
+      transport: "stdio",
+      command: "node",
+      args: [resolve(MODULE_DIR, "harness", "server.mjs")],
+      env: {
+        NOCOBASE_URL: process.env.NOCOBASE_URL || "https://nocobase-git-hooks.kompaszbiorek.pl",
+        NOCOBASE_BASE_PATH: process.env.NOCOBASE_BASE_PATH || "/main",
+      },
+    },
+  ];
+}
+
 function loadUpstreamDefinitions() {
   let raw = process.env.UNIFIED_MCP_UPSTREAMS_JSON;
   if (!raw && process.env.UNIFIED_MCP_CONFIG) {
     raw = readFileSync(process.env.UNIFIED_MCP_CONFIG, "utf8");
   }
-  if (!raw) {
-    throw new Error("UNIFIED_MCP_UPSTREAMS_JSON or UNIFIED_MCP_CONFIG is required");
-  }
-  const parsed = JSON.parse(raw);
+  const parsed = raw ? JSON.parse(raw) : { upstreams: defaultUpstreamDefinitions() };
   const list = Array.isArray(parsed) ? parsed : parsed.upstreams;
   if (!Array.isArray(list) || list.length === 0) {
     throw new Error("Upstream configuration must be a non-empty array");

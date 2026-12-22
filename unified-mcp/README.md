@@ -1,66 +1,59 @@
-# Unified MCP gateway
+# unified-mcp
 
-One Streamable HTTP MCP endpoint that exposes the combined tool catalogs of several MCP servers.
-Tools are namespaced as `<upstream>__<tool>` so Coolify and NocoBase tools can live side by side.
+Self-contained MCP gateway for Coolify and NocoBase, exposed over Streamable HTTP on `http://127.0.0.1:3108/mcp`.
 
-## Endpoints (local installation)
+## Layout
 
-- `https://coolify-mcp.kompaszbiorek.pl/mcp` (Cloudflare Access service token)
-- `https://mcp-nocobase.kompaszbiorek.pl/mcp` (Cloudflare Access service token)
-- Both hostnames route through the existing Cloudflare tunnel to the local gateway on `127.0.0.1:3108`.
-- `/healthz` returns the service status, commit, and per-upstream connection/tool counts.
+- `server.mjs` — Streamable HTTP gateway; namespaces tools as `<upstream>__<tool>`.
+- `harness/server.mjs` — 5 NocoBase harness tools (`nocobase_health`, `nocobase_request`, `list_e2e_scenarios`, `run_e2e_scenario`, `run_all_e2e_scenarios`).
+- `studio/server.js` — 21 NocoBase Studio tools (CLI bridge + issue tools + project memory + knowledge).
+- `scripts/patch-upstream.mjs` — postinstall patches for `@masonator/coolify-mcp` 3.10.2.
+- `test.mjs`, `test-default.mjs`, `test-tools.cjs`, `test-patches.cjs`, `studio/server.test.js`, `studio/e2e.js` — automated tests.
+- `e2e-live.js` — live probe for the deployed endpoint.
 
-## Local upstreams
+## Built-in upstreams
 
-The local Windows installation runs:
+No upstream JSON file is required. Defaults:
 
-- `coolify` (stdio): `node coolify-mcp/node_modules/@masonator/coolify-mcp/dist/index.js` with `COOLIFY_BASE_URL` and `COOLIFY_ACCESS_TOKEN`.
-- `studio` (stdio): `node C:\Users\milos\tools\nocobase-studio-mcp\server.js` (21 NocoBase Studio tools, uses `nb-studio` in WSL).
-- `harness` (HTTP): `https://mcp-harness.kompaszbiorek.pl/mcp` (5 NocoBase harness tools).
+1. `coolify` — stdio `node node_modules/@masonator/coolify-mcp/dist/index.js`
+   - `COOLIFY_BASE_URL` (default `http://127.0.0.1:8000`)
+   - `COOLIFY_ACCESS_TOKEN` (required for live calls)
+2. `nocobase` — stdio `node studio/server.js`
+   - On Windows calls `wsl.exe -u milos -- /home/milos/.local/bin/nb-studio`
+   - On Linux calls `nb-studio` (`NB_STUDIO_BIN` override)
+3. `harness` — stdio `node harness/server.mjs`
+   - `NOCOBASE_URL` (default `https://nocobase-git-hooks.kompaszbiorek.pl`)
+   - `NOCOBASE_BASE_PATH` (default `/main`)
 
-Tool names are `coolify__*`, `studio__*`, and `harness__*`.
+Optional override: `UNIFIED_MCP_UPSTREAMS_JSON` or `UNIFIED_MCP_CONFIG` (same format as tests).
 
-## Configuration
-
-Set `UNIFIED_MCP_UPSTREAMS_JSON` (or `UNIFIED_MCP_CONFIG` pointing to a JSON file):
-
-```json
-[
-  {
-    "name": "coolify",
-    "transport": "stdio",
-    "command": "node",
-    "args": ["C:\\Users\\milos\\Projects\\nocobase-harness\\coolify-mcp\\node_modules\\@masonator\\coolify-mcp\\dist\\index.js"]
-  },
-  {
-    "name": "studio",
-    "transport": "stdio",
-    "command": "node",
-    "args": ["C:\\Users\\milos\\tools\\nocobase-studio-mcp\\server.js"]
-  },
-  {
-    "name": "harness",
-    "transport": "http",
-    "url": "https://mcp-harness.kompaszbiorek.pl/mcp"
-  }
-]
-```
-
-Values of the form `{env:NAME}` are replaced from the environment (useful for `env` and `headers`).
+## HTTP server env
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `UNIFIED_MCP_PORT` / `PORT` | `3108` | HTTP listen port |
-| `UNIFIED_MCP_HOST` / `HOST` | `127.0.0.1` | HTTP listen host |
-| `UNIFIED_MCP_PATH` | `/mcp` | MCP endpoint path |
-| `UNIFIED_MCP_TOKEN` | unset | Optional bearer token for `/mcp` |
-| `UNIFIED_MCP_TOOL_TIMEOUT_MS` | `300000` | Upstream tool call timeout |
-| `SOURCE_COMMIT` | unset | Reported by `/healthz` |
+| `UNIFIED_MCP_PORT` / `PORT` | `3108` | Listen port |
+| `UNIFIED_MCP_HOST` / `HOST` | `127.0.0.1` | Listen host |
+| `UNIFIED_MCP_PATH` | `/mcp` | MCP path |
+| `UNIFIED_MCP_TOKEN` | empty | Optional bearer auth for `/mcp` |
+| `UNIFIED_MCP_TOOL_TIMEOUT_MS` | `300000` | Tool call timeout |
+| `UNIFIED_MCP_CONNECT_TIMEOUT_MS` | `30000` | Upstream connect timeout |
+| `SOURCE_COMMIT` / `UNIFIED_MCP_COMMIT` | unset | Commit reported by `/healthz` |
 
-## Tests
+Endpoints:
+
+- `GET /healthz` — `{ok, service:"unified-mcp", transport:"http", commit, tools, upstreams:[{name,transport,connected,toolCount,error}]}`
+- `POST/GET/DELETE /mcp` — Streamable HTTP MCP transport
+
+Public endpoints routed to this server:
+
+- `https://coolify-mcp.kompaszbiorek.pl/mcp`
+- `https://mcp-nocobase.kompaszbiorek.pl/mcp`
+
+## Test
 
 ```powershell
-node --test unified-mcp/test.mjs
+npm ci
+npm test
+$env:NB_STUDIO_E2E_MEMORY_ONLY = "1"
+node studio/e2e.js
 ```
-
-The test starts a mock stdio upstream and a mock HTTP upstream, starts the gateway, lists tools, and calls tools through one MCP client session.

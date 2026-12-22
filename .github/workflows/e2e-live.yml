@@ -17,8 +17,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
       - name: Probe deployed GitHub MCP
         run: node github-mcp/e2e-live.js
         env:
@@ -28,25 +26,12 @@ jobs:
           E2E_REQUIRE_LIVE: "1"
           E2E_EXPECT_COMMIT: ${{ github.sha }}
           E2E_DEPLOY_TIMEOUT_MS: "900000"
-
-      - name: Probe deployed Coolify MCP
-        run: node coolify-mcp/e2e-live.js
+      - name: Probe deployed unified Coolify + NocoBase MCP
+        run: node unified-mcp/e2e-live.js
         env:
           COOLIFY_MCP_E2E_URL: ${{ vars.COOLIFY_MCP_E2E_URL }}
           COOLIFY_MCP_CF_ACCESS_CLIENT_ID: ${{ secrets.COOLIFY_MCP_CF_ACCESS_CLIENT_ID }}
           COOLIFY_MCP_CF_ACCESS_CLIENT_SECRET: ${{ secrets.COOLIFY_MCP_CF_ACCESS_CLIENT_SECRET }}
-          E2E_REQUIRE_LIVE: "1"
-          E2E_EXPECT_COMMIT: ${{ github.sha }}
-          E2E_DEPLOY_TIMEOUT_MS: "900000"
-
-      - name: Probe deployed MCP and NocoBase
-        run: npm run e2e:live
-        env:
-          HARNESS_URL: ${{ vars.HARNESS_URL }}
-          NOCOBASE_URL: ${{ vars.NOCOBASE_URL }}
-          NOCOBASE_BASE_PATH: ${{ vars.NOCOBASE_BASE_PATH }}
-          E2E_SCENARIO: ${{ vars.E2E_SCENARIO }}
-          HARNESS_TOKEN: ${{ secrets.HARNESS_TOKEN }}
           E2E_REQUIRE_LIVE: "1"
           E2E_EXPECT_COMMIT: ${{ github.sha }}
           E2E_DEPLOY_TIMEOUT_MS: "900000"

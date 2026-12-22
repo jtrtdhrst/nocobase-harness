@@ -513,6 +513,98 @@ function knowledgeToolDefinitions() {
   ];
 }
 
+function validateIssueInput(name, input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { error: "arguments must be an object" };
+  const allowedByTool = {
+    issue_search: ["project", "status", "owner", "executor", "label", "parent", "q", "deleted", "orderBy", "limit", "pageToken", "issueIds", "involvesUserId"],
+    issue_get: ["issue"],
+    issue_create: ["title", "description", "project", "status", "priority", "owner", "executor", "parent", "stage", "startDate", "dueDate", "label", "blockedBy", "attachmentIds", "projectSetup"],
+    issue_update: ["issue", "title", "description", "status", "priority", "owner", "executor", "parent", "stage", "project", "startDate", "dueDate", "label", "needsYou", "next", "acceptance"],
+    issue_comment_add: ["issue", "content", "replyTo"],
+    issue_comment_list: ["issue", "limit", "pageToken"],
+    issue_status_list: [],
+  };
+  const allowed = allowedByTool[name];
+  if (!allowed) return { error: "unknown issue tool" };
+  if (Object.keys(input).some((key) => !allowed.includes(key))) return { error: `only ${allowed.join(", ")} arguments are supported` };
+  const str = (v, max = 200000) => typeof v === "string" && v.length > 0 && v.length <= max && !v.includes("\0");
+  const optStr = (k, max) => input[k] === undefined || str(input[k], max);
+  const reqStr = (k, max) => str(input[k], max);
+  const strArr = (k) => input[k] === undefined || (Array.isArray(input[k]) && input[k].every((v) => str(v, 200)));
+  for (const k of ["issue","project","status","priority","owner","executor","parent","q","orderBy","pageToken","issueIds","involvesUserId","title","replyTo","startDate","dueDate"]) {
+    if (!optStr(k, 2000)) return { error: `${k} must be a string without NUL bytes` };
+  }
+  for (const k of ["description","content","needsYou","next","acceptance"]) {
+    if (!optStr(k, 200000)) return { error: `${k} must be a string without NUL bytes` };
+  }
+  if (["issue_get","issue_update","issue_comment_add","issue_comment_list"].includes(name) && !reqStr("issue", 200)) return { error: "issue is required" };
+  if (name === "issue_create" && !reqStr("project", 200)) return { error: "project is required" };
+  if (name === "issue_create" && !reqStr("title", 500)) return { error: "title is required" };
+  if (name === "issue_comment_add" && !reqStr("content", 200000)) return { error: "content is required" };
+  if (!strArr("label") || !strArr("blockedBy") || !strArr("attachmentIds")) return { error: "label/blockedBy/attachmentIds must be string arrays" };
+  if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 100)) return { error: "limit must be an integer between 1 and 100" };
+  if (input.deleted !== undefined && typeof input.deleted !== "boolean") return { error: "deleted must be a boolean" };
+  if (input.projectSetup !== undefined && typeof input.projectSetup !== "boolean") return { error: "projectSetup must be a boolean" };
+  if (input.stage !== undefined && (!Number.isInteger(input.stage) || input.stage < 0)) return { error: "stage must be a non-negative integer" };
+  if (input.executor !== undefined && typeof input.executor !== "string" && !(input.executor && typeof input.executor === "object" && !Array.isArray(input.executor))) return { error: "executor must be a string or object" };
+  return { input };
+}
+
+function buildIssueArgs(name, input) {
+  const args = ["issue"];
+  const push = (flag, value) => { if (value !== undefined && value !== null && value !== "") args.push(flag, String(value)); };
+  const pushArr = (flag, values) => { if (Array.isArray(values)) for (const v of values) args.push(flag, String(v)); };
+  if (name === "issue_search") {
+    args.push("search");
+    push("--project", input.project); push("--status", input.status); push("--owner", input.owner);
+    push("--executor", input.executor); push("--label", input.label); push("--parent", input.parent);
+    push("--q", input.q); push("--order-by", input.orderBy); push("--limit", input.limit);
+    push("--page-token", input.pageToken); push("--issue-ids", input.issueIds); push("--involves-user-id", input.involvesUserId);
+    if (input.deleted === true) args.push("--deleted");
+  } else if (name === "issue_get") {
+    args.push("get", input.issue);
+  } else if (name === "issue_create") {
+    args.push("create");
+    push("--title", input.title); push("--description", input.description); push("--project", input.project);
+    push("--status", input.status); push("--priority", input.priority); push("--owner", input.owner);
+    if (typeof input.executor === "string") push("--executor", input.executor);
+    else if (input.executor && typeof input.executor === "object") args.push("--executor", JSON.stringify(input.executor));
+    push("--parent", input.parent); push("--stage", input.stage); push("--start-date", input.startDate); push("--due-date", input.dueDate);
+    pushArr("--label", input.label); pushArr("--blocked-by", input.blockedBy); pushArr("--attachment-ids", input.attachmentIds);
+    if (input.projectSetup === true) args.push("--project-setup");
+  } else if (name === "issue_update") {
+    args.push("update", input.issue);
+    push("--title", input.title); push("--description", input.description); push("--status", input.status);
+    push("--priority", input.priority); push("--owner", input.owner);
+    if (typeof input.executor === "string") push("--executor", input.executor);
+    else if (input.executor && typeof input.executor === "object") args.push("--executor", JSON.stringify(input.executor));
+    push("--parent", input.parent); push("--stage", input.stage); push("--project", input.project);
+    push("--start-date", input.startDate); push("--due-date", input.dueDate); push("--needs-you", input.needsYou);
+    push("--next", input.next); push("--acceptance", input.acceptance); pushArr("--label", input.label);
+  } else if (name === "issue_comment_add") {
+    args.push("comment", "add", input.issue); push("--content", input.content); push("--reply-to", input.replyTo);
+  } else if (name === "issue_comment_list") {
+    args.push("comment", "list", input.issue); push("--limit", input.limit); push("--page-token", input.pageToken);
+  } else if (name === "issue_status_list") {
+    args.push("status", "list");
+  }
+  args.push("--json");
+  return args;
+}
+
+function issueToolDefinitions() {
+  const issue = { type: "string", description: "Issue id or identifier (e.g. PM-12)." };
+  return [
+    { name: "issue_search", title: "Search issues", description: "List/search NocoBase Studio issues. Supports project/status/owner/q filters and pagination.", inputSchema: { type: "object", properties: { project: { type: "string" }, status: { type: "string" }, owner: { type: "string" }, executor: { type: "string" }, label: { type: "string" }, parent: { type: "string" }, q: { type: "string" }, deleted: { type: "boolean" }, orderBy: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 100 }, pageToken: { type: "string" }, issueIds: { type: "string" }, involvesUserId: { type: "string" } }, additionalProperties: false }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } },
+    { name: "issue_get", title: "Get issue", description: "Get one NocoBase Studio issue by id or identifier.", inputSchema: { type: "object", properties: { issue }, required: ["issue"], additionalProperties: false }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } },
+    { name: "issue_create", title: "Create issue", description: "Create a NocoBase Studio issue (task). Requires project and title.", inputSchema: { type: "object", properties: { title: { type: "string" }, description: { type: "string" }, project: { type: "string" }, status: { type: "string" }, priority: { type: "string", enum: ["urgent","high","medium","low","none"] }, owner: { type: "string" }, executor: {}, parent: { type: "string" }, stage: { type: "integer" }, startDate: { type: "string" }, dueDate: { type: "string" }, label: { type: "array", items: { type: "string" } }, blockedBy: { type: "array", items: { type: "string" } }, attachmentIds: { type: "array", items: { type: "string" } }, projectSetup: { type: "boolean" } }, required: ["project","title"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } },
+    { name: "issue_update", title: "Update issue", description: "Update/edit a NocoBase Studio issue (status, title, description, owner, etc.).", inputSchema: { type: "object", properties: { issue, title: { type: "string" }, description: { type: "string" }, status: { type: "string" }, priority: { type: "string", enum: ["urgent","high","medium","low","none"] }, owner: { type: "string" }, executor: {}, parent: { type: "string" }, stage: { type: "integer" }, project: { type: "string" }, startDate: { type: "string" }, dueDate: { type: "string" }, label: { type: "array", items: { type: "string" } }, needsYou: { type: "string" }, next: { type: "string" }, acceptance: { type: "string" } }, required: ["issue"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } },
+    { name: "issue_comment_add", title: "Add issue comment", description: "Add a Markdown comment to a NocoBase Studio issue.", inputSchema: { type: "object", properties: { issue, content: { type: "string", description: "Markdown comment content." }, replyTo: { type: "string", description: "Optional comment id to reply to." } }, required: ["issue","content"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } },
+    { name: "issue_comment_list", title: "List issue comments", description: "List comments on a NocoBase Studio issue.", inputSchema: { type: "object", properties: { issue, limit: { type: "integer", minimum: 1, maximum: 100 }, pageToken: { type: "string" } }, required: ["issue"], additionalProperties: false }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } },
+    { name: "issue_status_list", title: "List issue statuses", description: "List available NocoBase Studio issue statuses.", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } },
+  ];
+}
+
 function validateStudioDocsInput(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return { error: "arguments must be an object" };
   if (Object.keys(input).some((key) => key !== "topic")) return { error: "only topic is supported" };
@@ -652,6 +744,7 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
         _meta: { securitySchemes: [{ type: "oauth2", scopes: [] }] },
       },
       ...studioToolDefinitions(),
+      ...issueToolDefinitions(),
       ...memoryToolDefinitions(),
       ...knowledgeToolDefinitions(),
     ],
@@ -672,6 +765,11 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
     }
     if (request.params.name.startsWith("project_memory_")) {
       return callProjectMemoryTool(request.params.name, request.params.arguments, env, cwd);
+    }
+    if (request.params.name.startsWith("issue_")) {
+      const parsed = validateIssueInput(request.params.name, request.params.arguments);
+      if (parsed.error) return toolError("INVALID_ARGUMENT", parsed.error);
+      return runCli(buildIssueArgs(request.params.name, parsed.input), DEFAULT_TIMEOUT_MS);
     }
     if (request.params.name.startsWith("knowledge_")) {
       const parsed = validateKnowledgeInput(request.params.name, request.params.arguments);

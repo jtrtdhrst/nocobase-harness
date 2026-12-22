@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import net from "node:net";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const serverPath = path.join(here, "server.mjs");
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+async function waitForHealth(url, predicate, timeoutMs = 30000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError = "";
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(url);
+      const body = await response.json();
+      if (predicate(body)) return body;
+      lastError = JSON.stringify(body);
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`Health check timed out: ${lastError}`);
+}
+
+test("default built-in upstreams expose all Coolify, NocoBase and harness tools", async () => {
+  const port = await freePort();
+  const env = { ...process.env };
+  delete env.UNIFIED_MCP_UPSTREAMS_JSON;
+  delete env.UNIFIED_MCP_CONFIG;
+  const child = spawn(process.execPath, [serverPath], {
+    cwd: here,
+    env: {
+      ...env,
+      UNIFIED_MCP_HOST: "127.0.0.1",
+      UNIFIED_MCP_PORT: String(port),
+      SOURCE_COMMIT: "default-test-commit",
+      COOLIFY_BASE_URL: "http://127.0.0.1:9",
+      COOLIFY_ACCESS_TOKEN: "catalog-smoke-placeholder",
+      NOCOBASE_URL: "http://127.0.0.1:9",
+      NOCOBASE_BASE_PATH: "/main",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stderr = "";
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk.toString();
+  });
+  try {
+    const health = await waitForHealth(
+      `http://127.0.0.1:${port}/healthz`,
+      (body) => body.service === "unified-mcp" && body.tools === 72,
+      45000,
+    );
+    assert.equal(health.commit, "default-test-commit");
+    assert.deepEqual(
+      health.upstreams.map((upstream) => [upstream.name, upstream.connected, upstream.toolCount]),
+      [
+        ["coolify", true, 46],
+        ["nocobase", true, 21],
+        ["harness", true, 5],
+      ],
+    );
+
+    const client = new Client({ name: "unified-mcp-default-test", version: "1.0.0" });
+    const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`));
+    await client.connect(transport);
+    try {
+      const listed = await client.listTools();
+      assert.equal(listed.tools.length, 72);
+      const names = listed.tools.map((tool) => tool.name);
+      assert.equal(new Set(names).size, names.length);
+      assert.ok(names.includes("coolify__get_mcp_version"));
+      assert.ok(names.includes("nocobase__issue_status_list"));
+      assert.ok(names.includes("harness__list_e2e_scenarios"));
+
+      const coolifyVersion = await client.callTool({ name: "coolify__get_mcp_version", arguments: {} });
+      assert.notEqual(coolifyVersion.isError, true);
+      assert.match(coolifyVersion.content[0].text, /3\.10\.2/);
+
+      const scenarios = await client.callTool({ name: "harness__list_e2e_scenarios", arguments: {} });
+      assert.notEqual(scenarios.isError, true);
+      assert.deepEqual(
+        JSON.parse(scenarios.content[0].text).map((scenario) => scenario.name),
+        ["health", "api-document", "users"],
+      );
+    } finally {
+      await client.close();
+    }
+  } finally {
+    child.kill();
+    await new Promise((resolve) => child.once("exit", resolve));
+  }
+  assert.match(stderr, /listening on http:\/\/127\.0\.0\.1:/);
+});

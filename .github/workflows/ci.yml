@@ -22,52 +22,33 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
-      - run: npm run e2e:http
-      - run: npm run test:unified-mcp
-      - name: Verify live E2E fails closed without a production URL
+          cache-dependency-path: |
+            unified-mcp/package-lock.json
+            ubuntu-mcp/package-lock.json
+      - name: Install unified MCP dependencies
+        run: npm ci
+        working-directory: unified-mcp
+      - name: Test unified MCP (gateway, Coolify catalog, Studio, harness)
+        run: npm test
+        working-directory: unified-mcp
+      - name: Test Studio MCP E2E (memory-only)
+        env:
+          NB_STUDIO_E2E_MEMORY_ONLY: "1"
+        run: node studio/e2e.js
+        working-directory: unified-mcp
+      - name: Verify live E2E rejects non-production URLs
         shell: bash
         run: |
           set +e
-          output="$(env -u HARNESS_URL -u NOCOBASE_URL E2E_REQUIRE_LIVE=1 npm run e2e:live 2>&1)"
+          output="$(E2E_REQUIRE_LIVE=1 E2E_PROBE_ATTEMPTS=1 COOLIFY_MCP_E2E_URL=https://127.0.0.2/mcp node unified-mcp/e2e-live.js 2>&1)"
           status=$?
           set -e
           printf '%s\n' "$output"
-          if [ "$status" -eq 0 ] || ! grep -Fq "E2E_REQUIRE_LIVE=1 requires HARNESS_URL" <<< "$output"; then
-            echo "Live E2E did not reject a missing deployment URL."
+          if [ "$status" -eq 0 ] || ! grep -Fq "requires a deployed MCP host" <<< "$output"; then
+            echo "Live E2E accepted a loopback URL."
             exit 1
           fi
-          echo "PASS: live E2E refuses the local stub when HARNESS_URL is missing"
-          for invalid_url in "https://127.0.0.2/mcp" "https://service.localhost/mcp"; do
-            set +e
-            output="$(env -u NOCOBASE_URL E2E_REQUIRE_LIVE=1 HARNESS_URL="$invalid_url" npm run e2e:live 2>&1)"
-            status=$?
-            set -e
-            printf '%s\n' "$output"
-            if [ "$status" -eq 0 ] || ! grep -Fq "HARNESS_URL must point to a deployed host" <<< "$output"; then
-              echo "Live E2E accepted a loopback URL: $invalid_url"
-              exit 1
-            fi
-          done
-          echo "PASS: live E2E rejects loopback IPv4 and localhost subdomains"
-      - name: Verify commit-pinned live E2E requires a deployment URL
-        shell: bash
-        run: |
-          set +e
-          output="$(env -u HARNESS_URL E2E_EXPECT_COMMIT=deadbeef npm run e2e:live 2>&1)"
-          status=$?
-          set -e
-          printf '%s\n' "$output"
-          if [ "$status" -eq 0 ] || ! grep -Fq "E2E_EXPECT_COMMIT requires HARNESS_URL" <<< "$output"; then
-            echo "Live E2E accepted a commit pin without HARNESS_URL."
-            exit 1
-          fi
-          echo "PASS: commit-pinned live E2E refuses to run without HARNESS_URL"
-      - name: Build Coolify harness image
-        run: docker build --tag nocobase-harness:ci .
+          echo "PASS: live E2E rejects loopback hosts"
       - name: Validate GitHub MCP Compose configuration
         working-directory: github-mcp
         env:
@@ -85,41 +66,6 @@ jobs:
       - name: Stop GitHub MCP E2E server
         if: always()
         run: docker rm -f github-mcp-catalog-e2e || true
-      - name: Install Coolify MCP package
-        run: npm ci
-        working-directory: coolify-mcp
-      - name: Test Coolify MCP tool catalog
-        run: npm test
-        working-directory: coolify-mcp
-      - name: Build Coolify MCP image
-        run: docker build --tag coolify-mcp:ci coolify-mcp
-      - name: Start Coolify MCP HTTP container for gateway E2E
-        run: |
-          docker run --detach --rm --name coolify-mcp-e2e -p 127.0.0.1:18081:8000 \
-            -e COOLIFY_BASE_URL=http://127.0.0.1:9 \
-            -e COOLIFY_ACCESS_TOKEN=ci-placeholder \
-            -e MCP_PUBLIC_URL=https://mcp-coolify.example.com \
-            -e PORT=8000 \
-            coolify-mcp:ci
-      - name: Test Coolify MCP HTTP container
-        env:
-          COOLIFY_MCP_E2E_URL: http://127.0.0.1:18081
-        run: node test-http.js
-        working-directory: coolify-mcp
-      - name: Stop Coolify MCP HTTP container
-        if: always()
-        run: docker rm -f coolify-mcp-e2e || true
-      - name: Install Studio MCP dependencies
-        run: npm ci
-        working-directory: nocobase-studio-mcp
-      - name: Test Studio MCP
-        run: npm test
-        working-directory: nocobase-studio-mcp
-      - name: Test Studio MCP E2E
-        env:
-          NB_STUDIO_E2E_MEMORY_ONLY: "1"
-        run: npm run e2e
-        working-directory: nocobase-studio-mcp
       - name: Install Ubuntu MCP dependencies
         run: npm ci
         working-directory: ubuntu-mcp

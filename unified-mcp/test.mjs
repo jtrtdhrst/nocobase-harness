@@ -206,10 +206,10 @@ test("unified-mcp aggregates stdio and http upstreams behind one MCP endpoint", 
   assert.match(stderr, /listening on http:\/\/127\.0\.0\.1:/);
 });
 
-test("unified-mcp requires upstream configuration", async () => {
+test("unified-mcp rejects an empty upstream configuration", async () => {
   const child = spawn(process.execPath, [serverPath], {
     cwd: root,
-    env: { ...process.env, UNIFIED_MCP_UPSTREAMS_JSON: "", UNIFIED_MCP_CONFIG: "" },
+    env: { ...process.env, UNIFIED_MCP_UPSTREAMS_JSON: "[]", UNIFIED_MCP_CONFIG: "" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let stderr = "";
@@ -218,5 +218,5 @@ test("unified-mcp requires upstream configuration", async () => {
   });
   const code = await new Promise((resolve) => child.once("exit", resolve));
   assert.notEqual(code, 0);
-  assert.match(stderr, /UNIFIED_MCP_UPSTREAMS_JSON or UNIFIED_MCP_CONFIG is required/);
+  assert.match(stderr, /Upstream configuration must be a non-empty array/);
 });
