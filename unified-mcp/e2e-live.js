@@ -154,6 +154,10 @@ async function runProbe() {
   assert.ok((await callTool('coolify__find_issues')).trim().length > 0);
   assert.ok((await callTool('coolify__list_applications')).trim().length > 0);
   assert.ok((await callTool('nocobase__issue_status_list')).trim().length > 0);
+  const legacyRun = JSON.parse(await callTool('run', { args: ['whoami', '--json'], timeout: 60000 }));
+  assert.equal(legacyRun.exitCode, 0, `legacy run failed: ${legacyRun.stderr || legacyRun.stdout}`);
+  const identity = JSON.parse(legacyRun.stdout);
+  assert.equal(identity.ok, true, `legacy run returned an unsuccessful NocoBase response: ${legacyRun.stdout}`);
   const scenarios = JSON.parse(await callTool('harness__list_e2e_scenarios'));
   assert.ok(Array.isArray(scenarios) && scenarios.length >= 3);
 

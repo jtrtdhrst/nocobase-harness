@@ -133,7 +133,7 @@ test("unified-mcp aggregates stdio and http upstreams behind one MCP endpoint", 
   const port = await freePort();
   const upstreams = [
     {
-      name: "stdio",
+      name: "nocobase",
       transport: "stdio",
       command: process.execPath,
       args: [mockStdioPath],
@@ -172,11 +172,11 @@ test("unified-mcp aggregates stdio and http upstreams behind one MCP endpoint", 
       body.service === "unified-mcp" &&
       body.upstreams?.length === 2 &&
       body.upstreams.every((upstream) => upstream.connected) &&
-      body.tools === 3,
+      body.tools === 4,
   );
   assert.equal(health.ok, true);
   assert.equal(health.commit, "test-commit");
-  assert.equal(health.upstreams.find((u) => u.name === "stdio").toolCount, 2);
+  assert.equal(health.upstreams.find((u) => u.name === "nocobase").toolCount, 3);
   assert.equal(health.upstreams.find((u) => u.name === "http").toolCount, 1);
 
   const client = new Client({ name: "unified-mcp-test-client", version: "1.0.0" });
@@ -187,19 +187,25 @@ test("unified-mcp aggregates stdio and http upstreams behind one MCP endpoint", 
 
   const listed = await client.listTools();
   const names = listed.tools.map((tool) => tool.name).sort();
-  assert.deepEqual(names, ["http__ping", "stdio__echo", "stdio__env_check"]);
-  assert.ok(listed.tools.find((tool) => tool.name === "stdio__echo").description.includes("[stdio]"));
+  assert.deepEqual(names, ["http__ping", "nocobase__echo", "nocobase__env_check", "nocobase__run"]);
+  assert.ok(listed.tools.find((tool) => tool.name === "nocobase__echo").description.includes("[nocobase]"));
 
-  const echo = await client.callTool({ name: "stdio__echo", arguments: { text: "hello" } });
+  const echo = await client.callTool({ name: "nocobase__echo", arguments: { text: "hello" } });
   assert.equal(echo.content[0].text, "echo:hello");
 
-  const envCheck = await client.callTool({ name: "stdio__env_check", arguments: {} });
+  const legacyRun = await client.callTool({
+    name: "run",
+    arguments: { args: ["whoami", "--json"], timeout: 10000 },
+  });
+  assert.equal(legacyRun.content[0].text, "run:whoami --json");
+
+  const envCheck = await client.callTool({ name: "nocobase__env_check", arguments: {} });
   assert.equal(envCheck.content[0].text, "secret-token");
 
   const ping = await client.callTool({ name: "http__ping", arguments: {} });
   assert.equal(ping.content[0].text, "pong");
 
-  const missing = await client.callTool({ name: "stdio__missing", arguments: {} });
+  const missing = await client.callTool({ name: "nocobase__missing", arguments: {} });
   assert.equal(missing.isError, true);
   assert.match(missing.content[0].text, /Unknown tool/);
 

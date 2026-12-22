@@ -10,6 +10,15 @@ const server = new Server(
 
 const tools = [
   {
+    name: "run",
+    description: "Return the simulated nb-studio command",
+    inputSchema: {
+      type: "object",
+      properties: { args: { type: "array", items: { type: "string" } }, timeout: { type: "integer" } },
+      required: ["args"],
+    },
+  },
+  {
     name: "echo",
     description: "Echo the input text",
     inputSchema: {
@@ -28,6 +37,9 @@ const tools = [
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args = {} } = request.params;
+  if (name === "run") {
+    return { content: [{ type: "text", text: `run:${(args.args ?? []).join(" ")}` }] };
+  }
   if (name === "echo") {
     return { content: [{ type: "text", text: `echo:${args.text ?? ""}` }] };
   }
