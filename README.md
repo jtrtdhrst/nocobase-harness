@@ -1,23 +1,25 @@
 # NocoBase Harness / Unified MCP
 
-This repository hosts the single, self-contained **Coolify + NocoBase MCP** server in `unified-mcp/`, plus the separate `github-mcp/` and `ubuntu-mcp/` companions used by OpenCode.
+This repository hosts the single, self-contained **Coolify + NocoBase MCP** gateway in `unified-mcp/`, plus the separate `github-mcp/` and `ubuntu-mcp/` companions used by OpenCode.
 
 ## Unified MCP
 
-One folder, one package, one endpoint contract:
+One folder, one package, two public endpoints with separate tool catalogs:
 
-- `https://coolify-mcp.kompaszbiorek.pl/mcp`
-- `https://mcp-nocobase.kompaszbiorek.pl/mcp`
+| Endpoint | Profile | Tools |
+| --- | --- | ---: |
+| `https://coolify-mcp.kompaszbiorek.pl/mcp` | Coolify only | 46 |
+| `https://mcp-nocobase.kompaszbiorek.pl/mcp` | NocoBase Studio + harness | 26 |
 
-Both hostnames route through Cloudflare Access and tunnel `46ca7433-30e3-440c-b679-8504424df114` to the local Windows gateway on `http://127.0.0.1:3108`.
-
-The gateway aggregates 72 tools from three built-in stdio upstreams inside `unified-mcp/`:
+Both hostnames route through Cloudflare Access and tunnel `46ca7433-30e3-440c-b679-8504424df114` to the local Windows gateway on `http://127.0.0.1:3108`. The gateway runs all three stdio upstreams once; the Host header selects which tool catalog each endpoint exposes:
 
 | Namespace | Tools | Implementation |
 | --- | ---: | --- |
 | `coolify__*` | 46 | `unified-mcp/node_modules/@masonator/coolify-mcp` (patched on install) |
 | `nocobase__*` | 21 | `unified-mcp/studio/server.js` (`nb-studio` CLI bridge) |
 | `harness__*` | 5 | `unified-mcp/harness/server.mjs` (NocoBase health, API request, E2E scenarios) |
+
+Local aliases: `http://127.0.0.1:3108/coolify/mcp` (46 tools), `http://127.0.0.1:3108/nocobase/mcp` (26 tools), `http://127.0.0.1:3108/mcp` on localhost (all 72 tools).
 
 No external upstream config file is required. Runtime env:
 
@@ -54,8 +56,8 @@ On this Windows host the startup script `C:\Users\milos\tools\mcp-stack\start-mc
 
 - `unified-mcp/` runs locally on Windows; both public endpoints are routed by the remote Cloudflare tunnel to `127.0.0.1:3108`.
 - Cloudflare Access apps: `Coolify MCP - Cloudflare Access` for `coolify-mcp.kompaszbiorek.pl` (owner email + Coolify service token), `NocoBase Studio MCP` for `mcp-nocobase.kompaszbiorek.pl` (owner email + Studio service token).
-- GitHub Actions `CI` runs `unified-mcp` tests (gateway, default 72-tool catalog, Coolify patch/catalog checks, Studio unit + memory-only E2E), GitHub MCP catalog E2E and Ubuntu MCP tests.
-- GitHub Actions `E2E live` probes the deployed GitHub MCP and the unified endpoint using the Coolify Access token, waiting for `/healthz` to report the merged commit.
+- GitHub Actions `CI` runs `unified-mcp` tests (gateway, default profiles 72/46/26, Coolify patch/catalog checks, Studio unit + memory-only E2E), GitHub MCP catalog E2E and Ubuntu MCP tests.
+- GitHub Actions `E2E live` probes the deployed GitHub MCP and the unified endpoint using the Coolify Access token, waiting for `/healthz` to report the merged commit and verifying the endpoint-specific catalog.
 - `github-mcp-compose` is the remaining Coolify app for `github-mcp/`; legacy harness/Coolify wrapper apps are retired.
 
 ## WSL resource guardrails

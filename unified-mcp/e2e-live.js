@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 // Live E2E probe for the deployed unified Coolify + NocoBase MCP endpoint.
 const assert = require('node:assert');
@@ -117,10 +117,18 @@ async function waitForDeployedCommit() {
 }
 
 async function runProbe() {
+  const host = endpoint().hostname.toLowerCase();
+  const profile = host.startsWith('coolify-mcp.')
+    ? 'coolify'
+    : host.startsWith('mcp-nocobase.')
+      ? 'nocobase'
+      : 'all';
   const health = await (await fetch(new URL('/healthz', endpoint()), { headers: cfHeaders })).json();
   assert.equal(health.service, 'unified-mcp');
-  assert.ok(health.tools >= 65, `expected combined tool catalog, got ${health.tools}`);
-  assert.ok(Array.isArray(health.upstreams) && health.upstreams.length >= 3);
+  assert.equal(health.profile, profile);
+  const expectedTools = { coolify: 46, nocobase: 26, all: 72 }[profile];
+  assert.equal(health.tools, expectedTools, `expected ${expectedTools} tools for profile ${profile}, got ${health.tools}`);
+  assert.ok(Array.isArray(health.upstreams) && health.upstreams.length > 0);
   for (const upstream of health.upstreams) {
     assert.equal(upstream.connected, true, `upstream ${upstream.name} is disconnected`);
   }
@@ -141,25 +149,37 @@ async function runProbe() {
   const listed = await post({ jsonrpc: '2.0', id: nextId++, method: 'tools/list', params: {} });
   const tools = listed?.result?.tools;
   assert.ok(Array.isArray(tools), 'tools/list should return tools');
-  assert.ok(tools.length >= 65, `expected at least 65 tools, got ${tools.length}`);
+  assert.equal(tools.length, expectedTools, `expected ${expectedTools} tools, got ${tools.length}`);
   assert.equal(new Set(tools.map((tool) => tool.name)).size, tools.length, 'tool names should be unique');
   assert.ok(tools.every((tool) => tool.inputSchema && tool.inputSchema.type === 'object'));
-  for (const namespace of ['coolify__', 'nocobase__', 'harness__']) {
+  const namespaces = {
+    coolify: ['coolify__'],
+    nocobase: ['nocobase__', 'harness__'],
+    all: ['coolify__', 'nocobase__', 'harness__'],
+  }[profile];
+  for (const namespace of namespaces) {
     assert.ok(tools.some((tool) => tool.name.startsWith(namespace)), `missing ${namespace} tools`);
   }
+  for (const tool of tools) {
+    assert.ok(namespaces.some((namespace) => tool.name.startsWith(namespace)), `unexpected tool ${tool.name} in profile ${profile}`);
+  }
 
-  assert.match(await callTool('coolify__get_mcp_version'), /3\.10\.2/);
-  assert.ok((await callTool('coolify__get_version')).trim().length > 0);
-  assert.ok((await callTool('coolify__get_infrastructure_overview')).trim().length > 0);
-  assert.ok((await callTool('coolify__find_issues')).trim().length > 0);
-  assert.ok((await callTool('coolify__list_applications')).trim().length > 0);
-  assert.ok((await callTool('nocobase__issue_status_list')).trim().length > 0);
-  const legacyRun = JSON.parse(await callTool('run', { args: ['whoami', '--json'], timeout: 60000 }));
-  assert.equal(legacyRun.exitCode, 0, `legacy run failed: ${legacyRun.stderr || legacyRun.stdout}`);
-  const identity = JSON.parse(legacyRun.stdout);
-  assert.equal(identity.ok, true, `legacy run returned an unsuccessful NocoBase response: ${legacyRun.stdout}`);
-  const scenarios = JSON.parse(await callTool('harness__list_e2e_scenarios'));
-  assert.ok(Array.isArray(scenarios) && scenarios.length >= 3);
+  if (profile !== 'nocobase') {
+    assert.match(await callTool('coolify__get_mcp_version'), /3\.10\.2/);
+    assert.ok((await callTool('coolify__get_version')).trim().length > 0);
+    assert.ok((await callTool('coolify__get_infrastructure_overview')).trim().length > 0);
+    assert.ok((await callTool('coolify__find_issues')).trim().length > 0);
+    assert.ok((await callTool('coolify__list_applications')).trim().length > 0);
+  }
+  if (profile !== 'coolify') {
+    assert.ok((await callTool('nocobase__issue_status_list')).trim().length > 0);
+    const legacyRun = JSON.parse(await callTool('run', { args: ['whoami', '--json'], timeout: 60000 }));
+    assert.equal(legacyRun.exitCode, 0, `legacy run failed: ${legacyRun.stderr || legacyRun.stdout}`);
+    const identity = JSON.parse(legacyRun.stdout);
+    assert.equal(identity.ok, true, `legacy run returned an unsuccessful NocoBase response: ${legacyRun.stdout}`);
+    const scenarios = JSON.parse(await callTool('harness__list_e2e_scenarios'));
+    assert.ok(Array.isArray(scenarios) && scenarios.length >= 3);
+  }
 
   if (sessionId) {
     await fetch(endpoint(), {
@@ -172,7 +192,7 @@ async function runProbe() {
       },
     }).catch(() => {});
   }
-  console.log(`E2E PASS — unified-mcp ${tools.length} tools, commit ${health.commit || 'unknown'}`);
+  console.log(`E2E PASS - unified-mcp profile ${profile}: ${tools.length} tools, commit ${health.commit || 'unknown'}`);
 }
 
 async function main() {
@@ -194,6 +214,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(`E2E FAIL — ${error instanceof Error ? error.stack || error.message : String(error)}`);
+  console.error(`E2E FAIL â€” ${error instanceof Error ? error.stack || error.message : String(error)}`);
   process.exitCode = 1;
 });
