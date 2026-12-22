@@ -375,6 +375,15 @@ class UpstreamManager {
       await this.refreshIndex();
       entry = this.index.get(prefixedName);
     }
+    // The ChatGPT NocoBase connector still calls the Studio bridge's original
+    // unprefixed names. Route those only when exactly one NocoBase/Studio
+    // upstream owns the name; keep the public tools/list catalog namespaced.
+    if (!entry && !prefixedName.includes("__")) {
+      const compatibilityMatches = ["nocobase", "studio"]
+        .map((prefix) => this.index.get(`${prefix}__${prefixedName}`))
+        .filter(Boolean);
+      if (compatibilityMatches.length === 1) entry = compatibilityMatches[0];
+    }
     if (!entry) {
       return {
         isError: true,
