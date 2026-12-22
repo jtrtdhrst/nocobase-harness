@@ -13,6 +13,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/index.js",
     "test": "tsx --test tests/*.test.ts",
+    "test:unified-mcp": "node --test unified-mcp/test.mjs",
     "e2e:http": "tsx scripts/e2e-http.ts",
     "e2e:live": "tsx scripts/e2e-http.ts",
     "e2e:browser": "playwright test"

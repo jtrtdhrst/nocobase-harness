@@ -98,10 +98,13 @@ Each MCP server used with this harness has its own directory, with configuration
 | --- | --- | --- |
 | `nocobase-studio-mcp/` | NocoBase Studio CLI bridge (`nb-studio` via WSL) | stdio |
 | `coolify-mcp/` | Coolify infrastructure API | remote HTTP (Cloudflare Access) + stdio |
+| `unified-mcp/` | Combined Coolify + NocoBase Studio + NocoBase harness gateway | remote HTTP (Cloudflare Access) |
 | `github-mcp/` | GitHub platform | remote HTTP (Cloudflare Access) |
 | `ubuntu-mcp/` | Ubuntu root shell (WSL) | stdio |
 
 See each directory's `README.md` for its endpoint, tools and verification steps. The Node-based servers are self-contained: run `npm install` and `npm start` inside the directory.
+
+The combined gateway exposes both `https://coolify-mcp.kompaszbiorek.pl/mcp` and `https://mcp-nocobase.kompaszbiorek.pl/mcp` (Cloudflare Access service token required) through the local Cloudflare tunnel to the Windows gateway on port `3108`. Tools are namespaced as `coolify__*`, `studio__*` and `harness__*`; `/healthz` reports per-upstream connection state, tool counts and `SOURCE_COMMIT`. See `unified-mcp/README.md`.
 
 ## Local development
 
