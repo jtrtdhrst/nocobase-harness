@@ -1,0 +1,42 @@
+#!/usr/bin/env node
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+
+const server = new Server(
+  { name: "unified-mcp-test-stdio", version: "1.0.0" },
+  { capabilities: { tools: {} } },
+);
+
+const tools = [
+  {
+    name: "echo",
+    description: "Echo the input text",
+    inputSchema: {
+      type: "object",
+      properties: { text: { type: "string" } },
+      required: ["text"],
+    },
+  },
+  {
+    name: "env_check",
+    description: "Return the configured upstream environment token",
+    inputSchema: { type: "object", properties: {} },
+  },
+];
+
+server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
+server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  const { name, arguments: args = {} } = request.params;
+  if (name === "echo") {
+    return { content: [{ type: "text", text: `echo:${args.text ?? ""}` }] };
+  }
+  if (name === "env_check") {
+    return {
+      content: [{ type: "text", text: process.env.TEST_UPSTREAM_TOKEN ?? "missing" }],
+    };
+  }
+  return { isError: true, content: [{ type: "text", text: `unknown tool: ${name}` }] };
+});
+
+await server.connect(new StdioServerTransport());

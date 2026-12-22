@@ -27,6 +27,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run e2e:http
+      - run: npm run test:unified-mcp
       - name: Verify live E2E fails closed without a production URL
         shell: bash
         run: |
