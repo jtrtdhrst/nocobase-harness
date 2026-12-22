@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
 import net from "node:net";
 import path from "node:path";
 import test from "node:test";
@@ -40,6 +41,7 @@ async function waitForHealth(url, predicate, timeoutMs = 30000) {
 }
 
 test("default built-in upstreams expose all Coolify, NocoBase and harness tools", async () => {
+  const backend = await startNocoBaseMock();
   const port = await freePort();
   const env = { ...process.env };
   delete env.UNIFIED_MCP_UPSTREAMS_JSON;
@@ -53,8 +55,10 @@ test("default built-in upstreams expose all Coolify, NocoBase and harness tools"
       SOURCE_COMMIT: "default-test-commit",
       COOLIFY_BASE_URL: "http://127.0.0.1:9",
       COOLIFY_ACCESS_TOKEN: "catalog-smoke-placeholder",
-      NOCOBASE_URL: "http://127.0.0.1:9",
+      NOCOBASE_URL: backend.url,
       NOCOBASE_BASE_PATH: "/main",
+      NOCOBASE_API_KEY: "",
+      NB_STUDIO_API_KEY: "harness-e2e-test-key",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -100,6 +104,13 @@ test("default built-in upstreams expose all Coolify, NocoBase and harness tools"
         JSON.parse(scenarios.content[0].text).map((scenario) => scenario.name),
         ["health", "api-document", "users"],
       );
+
+      const authProbe = await client.callTool({
+        name: "harness__nocobase_request",
+        arguments: { method: "GET", path: "users?page=999999&pageSize=1" },
+      });
+      assert.notEqual(authProbe.isError, true);
+      assert.equal(backend.receivedApiKey(), "harness-e2e-test-key");
     } finally {
       await client.close();
     }
@@ -143,6 +154,7 @@ test("default built-in upstreams expose all Coolify, NocoBase and harness tools"
   } finally {
     child.kill();
     await new Promise((resolve) => child.once("exit", resolve));
+    await new Promise((resolve) => backend.server.close(resolve));
   }
   assert.match(stderr, /listening on http:\/\/127\.0\.0\.1:/);
 });

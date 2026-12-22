@@ -36,6 +36,8 @@ No upstream JSON file is required. Defaults:
 3. `harness` - stdio `node harness/server.mjs`
    - `NOCOBASE_URL` (default `https://nocobase-git-hooks.kompaszbiorek.pl`)
    - `NOCOBASE_BASE_PATH` (default `/main`)
+   - `NOCOBASE_API_KEY` or the `NB_STUDIO_API_KEY` alias for authenticated API probes
+   - Optional `NOCOBASE_USERNAME` and `NOCOBASE_PASSWORD` sign-in fallback
 
 Optional override: `UNIFIED_MCP_UPSTREAMS_JSON` or `UNIFIED_MCP_CONFIG` (same format as tests).
 
