@@ -122,8 +122,8 @@ async function runProbe() {
   const me = JSON.parse(await callTool('get_me'));
   assert.equal(me.login, 'jtrtdhrst', `unexpected GitHub login: ${me.login}`);
 
-  const pkg = await callTool('get_file_contents', { owner: 'jtrtdhrst', repo: 'nocobase-harness', path: 'package.json' });
-  assert.ok(pkg.includes('nocobase-harness'), 'get_file_contents did not return package.json content');
+  const pkg = await callTool('get_file_contents', { owner: 'jtrtdhrst', repo: 'nocobase-harness', path: 'unified-mcp/package.json' });
+  assert.ok(pkg.includes('unified-mcp'), 'get_file_contents did not return unified-mcp/package.json content');
 
   const branches = await callTool('list_branches', { owner: 'jtrtdhrst', repo: 'nocobase-harness', perPage: 100 });
   assert.ok(branches.includes('main'), 'list_branches did not include main');
