@@ -103,6 +103,40 @@ test("default built-in upstreams expose all Coolify, NocoBase and harness tools"
     } finally {
       await client.close();
     }
+
+    const coolifyClient = new Client({ name: "unified-mcp-coolify-profile-test", version: "1.0.0" });
+    await coolifyClient.connect(
+      new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/coolify/mcp`)),
+    );
+    try {
+      const listed = await coolifyClient.listTools();
+      const names = listed.tools.map((tool) => tool.name);
+      assert.equal(listed.tools.length, 46);
+      assert.ok(names.every((name) => name.startsWith("coolify__")));
+      const forbidden = await coolifyClient.callTool({ name: "nocobase__issue_status_list", arguments: {} });
+      assert.equal(forbidden.isError, true);
+      assert.match(forbidden.content[0].text, /Unknown tool/);
+    } finally {
+      await coolifyClient.close();
+    }
+
+    const nocobaseClient = new Client({ name: "unified-mcp-nocobase-profile-test", version: "1.0.0" });
+    await nocobaseClient.connect(
+      new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/nocobase/mcp`)),
+    );
+    try {
+      const listed = await nocobaseClient.listTools();
+      const names = listed.tools.map((tool) => tool.name);
+      assert.equal(listed.tools.length, 26);
+      assert.equal(names.filter((name) => name.startsWith("nocobase__")).length, 21);
+      assert.equal(names.filter((name) => name.startsWith("harness__")).length, 5);
+      assert.ok(names.every((name) => name.startsWith("nocobase__") || name.startsWith("harness__")));
+      const forbidden = await nocobaseClient.callTool({ name: "coolify__get_version", arguments: {} });
+      assert.equal(forbidden.isError, true);
+      assert.match(forbidden.content[0].text, /Unknown tool/);
+    } finally {
+      await nocobaseClient.close();
+    }
   } finally {
     child.kill();
     await new Promise((resolve) => child.once("exit", resolve));

@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 /**
  * Unified MCP gateway: aggregates multiple MCP servers (stdio or Streamable HTTP)
- * behind one Streamable HTTP endpoint with namespaced tools (`upstream__tool`).
+ * behind Streamable HTTP endpoints with namespaced tools (`upstream__tool`).
+ *
+ * Public endpoints select their own tool catalog by Host header:
+ *   coolify-mcp.kompaszbiorek.pl/mcp  -> coolify upstream (46 tools)
+ *   mcp-nocobase.kompaszbiorek.pl/mcp -> nocobase + harness upstreams (26 tools)
+ * Local aliases: /coolify/mcp, /nocobase/mcp; localhost /mcp exposes all upstreams.
  *
  * Optional configuration (built-in Coolify + NocoBase + harness upstreams by default):
  *   UNIFIED_MCP_UPSTREAMS_JSON  JSON array of upstream definitions
@@ -138,6 +143,39 @@ function processEnv(extra = {}) {
     if (value !== undefined && value !== null) env[key] = String(value);
   }
   return env;
+}
+
+function hostProfile(hostHeader) {
+  const host = String(hostHeader || "").split(":")[0].toLowerCase();
+  if (host === "coolify-mcp.kompaszbiorek.pl" || host.startsWith("coolify-mcp.")) return "coolify";
+  if (host === "mcp-nocobase.kompaszbiorek.pl" || host.startsWith("mcp-nocobase.")) return "nocobase";
+  return "all";
+}
+
+function requestProfile(request, pathname, mcpPath) {
+  if (pathname === "/coolify/mcp") return "coolify";
+  if (pathname === "/nocobase/mcp") return "nocobase";
+  if (pathname === mcpPath) return hostProfile(request.headers.host);
+  return null;
+}
+
+function buildProfiles(manager) {
+  const available = new Set(manager.upstreams.map((upstream) => upstream.name));
+  const profiles = {
+    all: { upstreams: new Set(available) },
+  };
+  if (available.has("coolify")) {
+    profiles.coolify = { upstreams: new Set(["coolify"]) };
+  }
+  const nocobaseUpstreams = ["nocobase", "harness"].filter((name) => available.has(name));
+  if (nocobaseUpstreams.length > 0) {
+    profiles.nocobase = { upstreams: new Set(nocobaseUpstreams) };
+  }
+  return profiles;
+}
+
+function selectProfile(profiles, name) {
+  return profiles[name] || profiles.all;
 }
 
 function createTransport(definition) {
@@ -351,10 +389,11 @@ class UpstreamManager {
     return index;
   }
 
-  async listTools() {
+  async listTools(allowed = null) {
     const index = await this.refreshIndex();
     const tools = [];
     for (const upstream of this.upstreams) {
+      if (allowed && !allowed.has(upstream.name)) continue;
       for (const [prefixed, entry] of index) {
         if (entry.upstream !== upstream) continue;
         tools.push({
@@ -369,22 +408,24 @@ class UpstreamManager {
     return tools;
   }
 
-  async callTool(prefixedName, args) {
+  async callTool(prefixedName, args, allowed = null) {
+    const isAllowed = (entry) => !allowed || allowed.has(entry.upstream.name);
     let entry = this.index.get(prefixedName);
-    if (!entry) {
+    if (!entry || !isAllowed(entry)) {
       await this.refreshIndex();
       entry = this.index.get(prefixedName);
     }
     // The ChatGPT NocoBase connector still calls the Studio bridge's original
     // unprefixed names. Route those only when exactly one NocoBase/Studio
     // upstream owns the name; keep the public tools/list catalog namespaced.
-    if (!entry && !prefixedName.includes("__")) {
+    if ((!entry || !isAllowed(entry)) && !prefixedName.includes("__")) {
       const compatibilityMatches = ["nocobase", "studio"]
         .map((prefix) => this.index.get(`${prefix}__${prefixedName}`))
-        .filter(Boolean);
+        .filter(Boolean)
+        .filter(isAllowed);
       if (compatibilityMatches.length === 1) entry = compatibilityMatches[0];
     }
-    if (!entry) {
+    if (!entry || !isAllowed(entry)) {
       return {
         isError: true,
         content: [
@@ -398,12 +439,19 @@ class UpstreamManager {
     return entry.upstream.callTool(entry.toolName, args);
   }
 
-  statuses() {
-    return this.upstreams.map((upstream) => upstream.status());
+  statuses(allowed = null) {
+    return this.upstreams
+      .filter((upstream) => !allowed || allowed.has(upstream.name))
+      .map((upstream) => upstream.status());
   }
 
-  toolCount() {
-    return this.index.size;
+  toolCount(allowed = null) {
+    if (!allowed) return this.index.size;
+    let count = 0;
+    for (const entry of this.index.values()) {
+      if (allowed.has(entry.upstream.name)) count += 1;
+    }
+    return count;
   }
 
   async close() {
@@ -411,13 +459,13 @@ class UpstreamManager {
   }
 }
 
-function createMcpServer(manager) {
+function createMcpServer(manager, allowed = null) {
   const server = new Server(
     { name: SERVICE_NAME, version: VERSION },
     { capabilities: { tools: { listChanged: false } } },
   );
   server.setRequestHandler(ListToolsRequestSchema, async () => {
-    const tools = await manager.listTools();
+    const tools = await manager.listTools(allowed);
     return { tools };
   });
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
@@ -429,7 +477,7 @@ function createMcpServer(manager) {
       };
     }
     try {
-      return await manager.callTool(params.name, params.arguments ?? {});
+      return await manager.callTool(params.name, params.arguments ?? {}, allowed);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error(`[${SERVICE_NAME}] tool ${params.name} failed: ${message}`);
@@ -461,23 +509,39 @@ async function main() {
   const definitions = loadUpstreamDefinitions();
   const manager = new UpstreamManager(definitions);
   await manager.init();
+  const profiles = buildProfiles(manager);
 
   const sessions = new Map();
   const httpServer = createServer(async (request, response) => {
-    const path = new URL(request.url ?? "/", "http://localhost").pathname;
-    if (path === "/healthz") {
-      const upstreams = manager.statuses();
-      sendJson(response, 200, {
+    const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
+    if (pathname === "/healthz") {
+      const profileName = hostProfile(request.headers.host);
+      const profile = selectProfile(profiles, profileName);
+      const payload = {
         ok: true,
         service: SERVICE_NAME,
         transport: "http",
         commit: COMMIT,
-        tools: manager.toolCount(),
-        upstreams,
-      });
+        profile: profileName in profiles ? profileName : "all",
+        tools: manager.toolCount(profile.upstreams),
+        upstreams: manager.statuses(profile.upstreams),
+      };
+      if (!(profileName in profiles)) {
+        payload.profiles = Object.fromEntries(
+          Object.entries(profiles).map(([name, item]) => [
+            name,
+            {
+              tools: manager.toolCount(item.upstreams),
+              upstreams: manager.statuses(item.upstreams).map((upstream) => upstream.name),
+            },
+          ]),
+        );
+      }
+      sendJson(response, 200, payload);
       return;
     }
-    if (path !== MCP_PATH) {
+    const profileName = requestProfile(request, pathname, MCP_PATH);
+    if (!profileName) {
       sendJson(response, 404, { error: "Not found" });
       return;
     }
@@ -502,6 +566,7 @@ async function main() {
         sendJson(response, 404, { error: "Unknown MCP session" });
         return;
       }
+      const profile = selectProfile(profiles, profileName);
       let server;
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
@@ -512,7 +577,7 @@ async function main() {
           sessions.delete(id);
         },
       });
-      server = createMcpServer(manager);
+      server = createMcpServer(manager, profile.upstreams);
       await server.connect(transport);
       await transport.handleRequest(request, response, body);
     } catch (error) {
@@ -535,8 +600,11 @@ async function main() {
     httpServer.once("error", reject);
     httpServer.listen(PORT, HOST, resolve);
   });
+  const profileSummary = Object.entries(profiles)
+    .map(([name, profile]) => `${name}=${manager.toolCount(profile.upstreams)}`)
+    .join(", ");
   console.error(
-    `[${SERVICE_NAME}] listening on http://${HOST}:${PORT}${MCP_PATH} (${manager.toolCount()} tools from ${definitions.length} upstreams)`,
+    `[${SERVICE_NAME}] listening on http://${HOST}:${PORT}${MCP_PATH} (${manager.toolCount()} tools total; ${profileSummary})`,
   );
 
   let closing = false;
