@@ -4,7 +4,8 @@
 const assert = require('node:assert');
 
 const PROTOCOL_VERSION = '2025-03-26';
-const url = process.env.COOLIFY_MCP_E2E_URL || 'https://coolify-mcp.kompaszbiorek.pl/mcp';
+const coolifyUrl = process.env.COOLIFY_MCP_E2E_URL || 'https://coolify-mcp.kompaszbiorek.pl/mcp';
+const nocobaseUrl = process.env.NOCOBASE_MCP_E2E_URL || 'https://mcp-nocobase.kompaszbiorek.pl/mcp';
 const expectCommit = (process.env.E2E_EXPECT_COMMIT || '').toLowerCase();
 const requireLive = process.env.E2E_REQUIRE_LIVE === '1';
 const pollMs = Number(process.env.E2E_DEPLOY_POLL_MS || 10000);
@@ -23,8 +24,8 @@ const authToken = process.env.COOLIFY_MCP_E2E_TOKEN || 'coolify-live-e2e-token';
 let nextId = 1;
 let sessionId = null;
 
-function endpoint() {
-  const parsed = new URL(url);
+function endpoint(targetUrl = coolifyUrl) {
+  const parsed = new URL(targetUrl);
   if (requireLive) {
     assert.equal(parsed.protocol, 'https:', 'E2E_REQUIRE_LIVE=1 requires an https MCP URL');
     const host = parsed.hostname.toLowerCase();
@@ -48,7 +49,7 @@ function parseBody(text, contentType) {
   return text ? JSON.parse(text) : null;
 }
 
-async function post(payload) {
+async function post(payload, targetUrl = coolifyUrl) {
   const headers = {
     accept: 'application/json, text/event-stream',
     'content-type': 'application/json',
@@ -57,7 +58,7 @@ async function post(payload) {
     ...cfHeaders,
   };
   if (sessionId) headers['mcp-session-id'] = sessionId;
-  const response = await fetch(endpoint(), {
+  const response = await fetch(endpoint(targetUrl), {
     method: 'POST',
     headers,
     body: JSON.stringify(payload),
@@ -72,13 +73,13 @@ async function post(payload) {
   return parseBody(text, response.headers.get('content-type'));
 }
 
-async function callTool(name, args) {
+async function callTool(name, args, targetUrl = coolifyUrl) {
   const response = await post({
     jsonrpc: '2.0',
     id: nextId++,
     method: 'tools/call',
     params: { name, arguments: args || {} },
-  });
+  }, targetUrl);
   if (response?.error) throw new Error(`tools/call ${name} failed: ${response.error.message}`);
   const result = response.result;
   assert.ok(result, `tools/call ${name} returned no result`);
@@ -88,9 +89,9 @@ async function callTool(name, args) {
   return text;
 }
 
-async function waitForDeployedCommit() {
+async function waitForDeployedCommit(targetUrl = coolifyUrl) {
   if (!expectCommit) return;
-  const parsed = endpoint();
+  const parsed = endpoint(targetUrl);
   const healthUrl = new URL('/healthz', parsed);
   const deadline = Date.now() + timeoutMs;
   let last = 'no response';
@@ -116,14 +117,16 @@ async function waitForDeployedCommit() {
   throw new Error(`Timed out waiting for unified-mcp commit ${expectCommit}: ${last}`);
 }
 
-async function runProbe() {
-  const host = endpoint().hostname.toLowerCase();
+async function runProbe(targetUrl = coolifyUrl) {
+  const postToTarget = (payload) => post(payload, targetUrl);
+  const call = (name, args) => callTool(name, args, targetUrl);
+  const host = endpoint(targetUrl).hostname.toLowerCase();
   const profile = host.startsWith('coolify-mcp.')
     ? 'coolify'
     : host.startsWith('mcp-nocobase.')
       ? 'nocobase'
       : 'all';
-  const health = await (await fetch(new URL('/healthz', endpoint()), { headers: cfHeaders })).json();
+  const health = await (await fetch(new URL('/healthz', endpoint(targetUrl)), { headers: cfHeaders })).json();
   assert.equal(health.service, 'unified-mcp');
   assert.equal(health.profile, profile);
   const expectedTools = { coolify: 46, nocobase: 26, all: 72 }[profile];
@@ -133,7 +136,7 @@ async function runProbe() {
     assert.equal(upstream.connected, true, `upstream ${upstream.name} is disconnected`);
   }
 
-  const initialized = await post({
+  const initialized = await postToTarget({
     jsonrpc: '2.0',
     id: nextId++,
     method: 'initialize',
@@ -144,9 +147,9 @@ async function runProbe() {
     },
   });
   assert.ok(initialized?.result?.serverInfo?.name, 'initialize should return server info');
-  await post({ jsonrpc: '2.0', method: 'notifications/initialized', params: {} });
+  await postToTarget({ jsonrpc: '2.0', method: 'notifications/initialized', params: {} });
 
-  const listed = await post({ jsonrpc: '2.0', id: nextId++, method: 'tools/list', params: {} });
+  const listed = await postToTarget({ jsonrpc: '2.0', id: nextId++, method: 'tools/list', params: {} });
   const tools = listed?.result?.tools;
   assert.ok(Array.isArray(tools), 'tools/list should return tools');
   assert.equal(tools.length, expectedTools, `expected ${expectedTools} tools, got ${tools.length}`);
@@ -165,20 +168,22 @@ async function runProbe() {
   }
 
   if (profile !== 'nocobase') {
-    assert.match(await callTool('coolify__get_mcp_version'), /3\.10\.2/);
-    assert.ok((await callTool('coolify__get_version')).trim().length > 0);
-    assert.ok((await callTool('coolify__get_infrastructure_overview')).trim().length > 0);
-    assert.ok((await callTool('coolify__find_issues')).trim().length > 0);
-    assert.ok((await callTool('coolify__list_applications')).trim().length > 0);
+    assert.match(await call('coolify__get_mcp_version'), /3\.10\.2/);
+    assert.ok((await call('coolify__get_version')).trim().length > 0);
+    assert.ok((await call('coolify__get_infrastructure_overview')).trim().length > 0);
+    assert.ok((await call('coolify__find_issues')).trim().length > 0);
+    assert.ok((await call('coolify__list_applications')).trim().length > 0);
+    assert.ok((await call('colify.system', { action: 'health' })).trim().length > 0);
   }
   if (profile !== 'coolify') {
-    assert.ok((await callTool('nocobase__issue_status_list')).trim().length > 0);
-    const legacyRun = JSON.parse(await callTool('run', { args: ['whoami', '--json'], timeout: 60000 }));
+    assert.ok((await call('nocobase__issue_status_list')).trim().length > 0);
+    assert.ok((await call('nocobase.studio_overview', {})).trim().length > 0);
+    const legacyRun = JSON.parse(await call('run', { args: ['whoami', '--json'], timeout: 60000 }));
     assert.equal(legacyRun.exitCode, 0, `legacy run failed: ${legacyRun.stderr || legacyRun.stdout}`);
     const identity = JSON.parse(legacyRun.stdout);
     assert.equal(identity.ok, true, `legacy run returned an unsuccessful NocoBase response: ${legacyRun.stdout}`);
     const connectorRun = JSON.parse(
-      await callTool('nocobase.run', { args: ['whoami', '--json'], timeout: 60000 }),
+      await call('nocobase.run', { args: ['whoami', '--json'], timeout: 60000 }),
     );
     assert.equal(
       connectorRun.exitCode,
@@ -191,12 +196,12 @@ async function runProbe() {
       true,
       `dotted connector run returned an unsuccessful NocoBase response: ${connectorRun.stdout}`,
     );
-    const scenarios = JSON.parse(await callTool('harness__list_e2e_scenarios'));
+    const scenarios = JSON.parse(await call('harness__list_e2e_scenarios'));
     assert.ok(Array.isArray(scenarios) && scenarios.length >= 3);
   }
 
   if (sessionId) {
-    await fetch(endpoint(), {
+    await fetch(endpoint(targetUrl), {
       method: 'DELETE',
       headers: {
         authorization: `Bearer ${authToken}`,
@@ -210,21 +215,24 @@ async function runProbe() {
 }
 
 async function main() {
-  await waitForDeployedCommit();
-  let lastError;
-  for (let attempt = 1; attempt <= probeAttempts; attempt += 1) {
-    sessionId = null;
-    try {
-      await runProbe();
-      return;
-    } catch (error) {
-      lastError = error;
-      if (attempt < probeAttempts) {
-        await new Promise((resolve) => setTimeout(resolve, probeRetryMs));
+  for (const targetUrl of [coolifyUrl, nocobaseUrl]) {
+    await waitForDeployedCommit(targetUrl);
+    let lastError;
+    for (let attempt = 1; attempt <= probeAttempts; attempt += 1) {
+      sessionId = null;
+      try {
+        await runProbe(targetUrl);
+        lastError = null;
+        break;
+      } catch (error) {
+        lastError = error;
+        if (attempt < probeAttempts) {
+          await new Promise((resolve) => setTimeout(resolve, probeRetryMs));
+        }
       }
     }
+    if (lastError) throw lastError;
   }
-  throw lastError;
 }
 
 main().catch((error) => {

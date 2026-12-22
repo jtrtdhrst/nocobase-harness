@@ -59,11 +59,19 @@ async function startHttpMock() {
           description: "Return pong",
           inputSchema: { type: "object", properties: {} },
         },
+        {
+          name: "system",
+          description: "Return the system action used by routing tests",
+          inputSchema: { type: "object", properties: { action: { type: "string" } } },
+        },
       ],
     }));
     server.setRequestHandler(CallToolRequestSchema, async (request) => {
       if (request.params.name === "ping") {
         return { content: [{ type: "text", text: "pong" }] };
+      }
+      if (request.params.name === "system") {
+        return { content: [{ type: "text", text: "system:" + (request.params.arguments?.action || "") }] };
       }
       return { isError: true, content: [{ type: "text", text: "unknown tool" }] };
     });
@@ -144,6 +152,11 @@ test("unified-mcp aggregates stdio and http upstreams behind one MCP endpoint", 
       transport: "http",
       url: httpMock.url,
     },
+    {
+      name: "coolify",
+      transport: "http",
+      url: httpMock.url,
+    },
   ];
   const child = spawn(process.execPath, [serverPath], {
     cwd: root,
@@ -170,14 +183,15 @@ test("unified-mcp aggregates stdio and http upstreams behind one MCP endpoint", 
     `http://127.0.0.1:${port}/healthz`,
     (body) =>
       body.service === "unified-mcp" &&
-      body.upstreams?.length === 2 &&
+      body.upstreams?.length === 3 &&
       body.upstreams.every((upstream) => upstream.connected) &&
-      body.tools === 4,
+      body.tools === 8,
   );
   assert.equal(health.ok, true);
   assert.equal(health.commit, "test-commit");
-  assert.equal(health.upstreams.find((u) => u.name === "nocobase").toolCount, 3);
-  assert.equal(health.upstreams.find((u) => u.name === "http").toolCount, 1);
+  assert.equal(health.upstreams.find((u) => u.name === "nocobase").toolCount, 4);
+  assert.equal(health.upstreams.find((u) => u.name === "http").toolCount, 2);
+  assert.equal(health.upstreams.find((u) => u.name === "coolify").toolCount, 2);
 
   const client = new Client({ name: "unified-mcp-test-client", version: "1.0.0" });
   await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)));
@@ -187,7 +201,7 @@ test("unified-mcp aggregates stdio and http upstreams behind one MCP endpoint", 
 
   const listed = await client.listTools();
   const names = listed.tools.map((tool) => tool.name).sort();
-  assert.deepEqual(names, ["http__ping", "nocobase__echo", "nocobase__env_check", "nocobase__run"]);
+  assert.deepEqual(names, ["coolify__ping", "coolify__system", "http__ping", "http__system", "nocobase__echo", "nocobase__env_check", "nocobase__run", "nocobase__studio_overview"]);
   assert.ok(listed.tools.find((tool) => tool.name === "nocobase__echo").description.includes("[nocobase]"));
 
   const echo = await client.callTool({ name: "nocobase__echo", arguments: { text: "hello" } });
@@ -204,12 +218,16 @@ test("unified-mcp aggregates stdio and http upstreams behind one MCP endpoint", 
     arguments: { args: ["whoami", "--json"], timeout: 10000 },
   });
   assert.equal(dottedRun.content[0].text, "run:whoami --json");
+  const dottedOverview = await client.callTool({ name: "nocobase.studio_overview", arguments: {} });
+  assert.equal(dottedOverview.content[0].text, "studio-overview");
 
   const envCheck = await client.callTool({ name: "nocobase__env_check", arguments: {} });
   assert.equal(envCheck.content[0].text, "secret-token");
 
   const ping = await client.callTool({ name: "http__ping", arguments: {} });
   assert.equal(ping.content[0].text, "pong");
+  const colifyAlias = await client.callTool({ name: "colify.system", arguments: { action: "health" } });
+  assert.equal(colifyAlias.content[0].text, "system:health");
 
   const missing = await client.callTool({ name: "nocobase__missing", arguments: {} });
   assert.equal(missing.isError, true);
@@ -228,14 +246,48 @@ test("unified-mcp aggregates stdio and http upstreams behind one MCP endpoint", 
       arguments: { args: ["whoami", "--json"], timeout: 10000 },
     });
     assert.equal(connectorRun.content[0].text, "run:whoami --json");
+    const connectorOverview = await nocobaseProfileClient.callTool({
+      name: "nocobase.studio_overview",
+      arguments: {},
+    });
+    assert.equal(connectorOverview.content[0].text, "studio-overview");
     const hiddenPing = await nocobaseProfileClient.callTool({
       name: "http__ping",
       arguments: {},
     });
     assert.equal(hiddenPing.isError, true);
     assert.match(hiddenPing.content[0].text, /Unknown tool/);
+    const hiddenColify = await nocobaseProfileClient.callTool({
+      name: "colify.system",
+      arguments: { action: "health" },
+    });
+    assert.equal(hiddenColify.isError, true);
+    assert.match(hiddenColify.content[0].text, /Unknown tool/);
   } finally {
     await nocobaseProfileClient.close();
+  }
+
+  const coolifyProfileClient = new Client({
+    name: "unified-mcp-coolify-profile-test",
+    version: "1.0.0",
+  });
+  await coolifyProfileClient.connect(
+    new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/coolify/mcp`)),
+  );
+  try {
+    const connectorSystem = await coolifyProfileClient.callTool({
+      name: "colify.system",
+      arguments: { action: "health" },
+    });
+    assert.equal(connectorSystem.content[0].text, "system:health");
+    const hiddenNocoBase = await coolifyProfileClient.callTool({
+      name: "nocobase.run",
+      arguments: { args: ["whoami", "--json"] },
+    });
+    assert.equal(hiddenNocoBase.isError, true);
+    assert.match(hiddenNocoBase.content[0].text, /Unknown tool/);
+  } finally {
+    await coolifyProfileClient.close();
   }
 
   assert.match(stderr, /listening on http:\/\/127\.0\.0\.1:/);
