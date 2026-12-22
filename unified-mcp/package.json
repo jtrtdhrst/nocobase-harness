@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.mjs",
     "postinstall": "node scripts/patch-upstream.mjs",
-    "test": "node --test test.mjs && node --test test-default.mjs && node test-tools.cjs && node test-patches.cjs && node --test studio/server.test.js",
+    "test": "node --test test.mjs && node --test test-default.mjs && node test-tools.cjs && node test-patches.cjs && node --test studio/server.test.js && node --test e2e-live.test.js",
     "e2e": "node e2e-live.js"
   },
   "dependencies": {
