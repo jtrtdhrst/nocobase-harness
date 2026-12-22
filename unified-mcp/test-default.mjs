@@ -40,6 +40,31 @@ async function waitForHealth(url, predicate, timeoutMs = 30000) {
   throw new Error(`Health check timed out: ${lastError}`);
 }
 
+async function startNocoBaseMock() {
+  let receivedApiKey = "";
+  const server = createServer((request, response) => {
+    if (request.url === "/main/api/users?page=999999&pageSize=1") {
+      receivedApiKey = String(request.headers["x-api-key"] || "");
+      const status = receivedApiKey === "harness-e2e-test-key" ? 200 : 401;
+      response.writeHead(status, { "content-type": "application/json" });
+      response.end(JSON.stringify(status === 200 ? { data: [] } : { error: "missing API key" }));
+      return;
+    }
+    response.writeHead(404, { "content-type": "application/json" });
+    response.end(JSON.stringify({ error: "not found" }));
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  return {
+    server,
+    url: `http://127.0.0.1:${address.port}`,
+    receivedApiKey: () => receivedApiKey,
+  };
+}
+
 test("default built-in upstreams expose all Coolify, NocoBase and harness tools", async () => {
   const backend = await startNocoBaseMock();
   const port = await freePort();
