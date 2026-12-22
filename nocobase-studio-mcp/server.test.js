@@ -355,7 +355,7 @@ test("studio_overview reads each operations section sequentially and keeps parti
   assert.equal(result.checks.find((check) => check.name === "agents").ok, false);
   assert.match(result.checks.find((check) => check.name === "agents").stderr, /HTTP 502/);
   assert.equal(maxActive, 1);
-  assert.deepEqual(timeouts, [60_000, 60_000, 60_000, 60_000, 60_000, 60_000]);
+  assert.deepEqual(timeouts, [30_000, 30_000, 30_000, 30_000, 30_000, 30_000]);
   assert.deepEqual(invocations, [
     ["whoami", "--json"],
     ["project", "list", "--json"],

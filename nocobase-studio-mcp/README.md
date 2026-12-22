@@ -23,7 +23,7 @@ Local stdio MCP server that exposes the NocoBase Studio CLI (`nb-studio`) runnin
 
 The `run` and Knowledge tools preserve nb-studio's output. `studio_overview` parses only the top-level JSON envelope to report which read-only sections succeeded. The server captures process output as bytes, decodes UTF-8 and WSL UTF-16 diagnostics, and normalizes non-shell-sized process error codes to `1`. It does not retry commands, so it cannot duplicate a mutation after an uncertain transport failure.
 
-`studio_docs` exposes the live CLI documentation as a read-only MCP tool. Use it to discover the command syntax supplied by the connected Studio before invoking a new operation with `run`; command availability and permissions can differ by Studio version and identity. `studio_overview` runs six read-only checks in sequence with a 60-second timeout per section and keeps partial errors visible rather than failing before the remaining checks.
+`studio_docs` exposes the live CLI documentation as a read-only MCP tool. Use it to discover the command syntax supplied by the connected Studio before invoking a new operation with `run`; command availability and permissions can differ by Studio version and identity. `studio_overview` runs six read-only checks in sequence with a 30-second timeout per section and keeps partial errors visible rather than failing before the remaining checks.
 
 ## Project memory tools
 
