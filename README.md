@@ -20,6 +20,62 @@ Coolify injects `SOURCE_COMMIT` into the runtime container, so `/healthz` identi
 
 Coolify container hostnames include a deploy timestamp and change on every redeploy. Never point `NOCOBASE_URL` at a generated container hostname; use a stable URL instead: the NocoBase application's custom network alias (`http://nocobase-v3-beta:13000` with alias `nocobase-v3-beta` in Coolify) or the stable Cloudflare hostname `https://nocobase-git-hooks.kompaszbiorek.pl`. Both survive NocoBase redeploys.
 
+## NocoBase WSL resource limits
+
+NocoBase Studio, its runner sessions and the local Coolify stack share one WSL VM. Without limits, concurrent runner sessions spawn local MCP children (Studio CLI bridge, LSP, Playwright), fill the VM memory and crash `dockerd`/WSL, which also drops the local MCP bridges. Keep these guardrails on the Windows/WSL host:
+
+- `%USERPROFILE%\.wslconfig`: cap the VM at 8 GB with a 4 GB swap and gradual memory reclaim, then apply with `wsl --shutdown`:
+
+  ```ini
+  [wsl2]
+  memory=8GB
+  processors=4
+  swap=4GB
+  networkingMode=mirrored
+  localhostForwarding=true
+  vmIdleTimeout=-1
+
+  [experimental]
+  autoMemoryReclaim=gradual
+  ```
+
+- OpenCode configs loaded by runner sessions must not define `mcp.servers`; keep only `$schema`, `model` and `small_model` (do not change the models). Remove the `mcp` key from every config that applies to runner work directories:
+  - `~/.config/opencode/opencode.json` (default runner)
+  - `~/.config/opencode-iceman/opencode/opencode.json` (`XDG_CONFIG_HOME` is `~/.config/opencode-iceman` for the Iceman runner)
+  - `~/.nocobase-runner-work/nb-studio/opencode.json` and `~/.nocobase-runner-work-iceman/nb-studio/opencode.json` (project-level configs discovered by OpenCode when a task starts inside `PM-*.task`)
+
+- Cap runner concurrency in NocoBase Studio (the runner heartbeat reports these slots, so local runner settings cannot lower them). Use the Studio API token from `~/.nocobase-studio/api_token.txt`; keep the default runner at 3 slots and Iceman at 1:
+
+  ```bash
+  TOKEN=$(tr -d '\r\n' < ~/.nocobase-studio/api_token.txt)
+  curl -s -X PATCH http://127.0.0.1:13000/main/api/agents/runners/402447564537856 \
+    -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"slots":3}'
+  curl -s -X PATCH http://127.0.0.1:13000/main/api/agents/runners/404088472731648 \
+    -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"slots":1}'
+  curl -s http://127.0.0.1:13000/main/api/agents/runners -H "Authorization: Bearer $TOKEN"
+  ```
+
+  The list must show `status=online`, `slots=3`/`reportedSlots=3` for `nocobase-wsl` and `slots=1`/`reportedSlots=1` for `nocobase-wsl-iceman`.
+
+- Add systemd memory limits. User units (`~/.config/systemd/user/<unit>.service.d/limits.conf`) apply `MemoryAccounting=yes` with `MemoryHigh`/`MemoryMax`: `nocobase-runner.service` 1536M/2560M, `nocobase-runner-iceman.service` 512M/768M, `nocobase-runner-pm7.service` 768M/1024M; run `systemctl --user daemon-reload` as the `milos` user. For the system unit `/etc/systemd/system/opencode.service.d/memory.conf` use `MemoryHigh=384M` and `MemoryMax=512M`, then `systemctl daemon-reload`.
+
+- Limit the NocoBase Studio compose stack in `~/.nocobase-studio/compose.yml` with `mem_limit`/`memswap_limit`: `studio` 2048m/2560m, `postgres` 512m/768m, `gitea` 384m/512m, `net` 128m/256m, then `docker compose -f ~/.nocobase-studio/compose.yml up -d`. The Studio installer can rewrite `compose.yml`; re-apply these limits after a Studio upgrade.
+
+- Set Coolify memory limits for both NocoBase applications (`nocobase-v3-beta` `qn1dpfiugjny1otkiubo7fiy`, `nocobase-v3` `4hsj1dwnjkg1cua6gi5djft2`) to 768 MB memory, 1024 MB memory+swap and 256 MB reservation via `PATCH /api/v1/applications/<uuid>` with `limits_memory`, `limits_memory_swap` and `limits_memory_reservation`. Coolify writes them into the generated compose on the next deployment; for the running containers apply them immediately:
+
+  ```bash
+  docker update --memory 805306368 --memory-swap 1073741824 --memory-reservation 268435456 \
+    qn1dpfiugjny1otkiubo7fiy-20261220T124230 4hsj1dwnjkg1cua6gi5djft2-20261208T152539
+  ```
+
+- Verify the guardrails after restarts: `free -m` in WSL has ~7.9 GB total and stays well below it; `systemctl --user show nocobase-runner.service -p MemoryCurrent -p MemoryHigh -p MemoryMax` shows the limits; `docker inspect --format '{{.HostConfig.Memory}}' <nocobase-container>` reports `805306368`; and no stale local MCP processes are running:
+
+  ```bash
+  pgrep -af '[n]ocobase-studio-mcp|[l]sp-mcp-server|[p]laywright-mcp'
+  ```
+
+  The command must produce no output. Its output growing over time means an OpenCode config or project config still defines `mcp.servers`.
+
 ## MCP tools
 
 | Tool | Purpose |
