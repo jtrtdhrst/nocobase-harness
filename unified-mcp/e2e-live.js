@@ -177,6 +177,20 @@ async function runProbe() {
     assert.equal(legacyRun.exitCode, 0, `legacy run failed: ${legacyRun.stderr || legacyRun.stdout}`);
     const identity = JSON.parse(legacyRun.stdout);
     assert.equal(identity.ok, true, `legacy run returned an unsuccessful NocoBase response: ${legacyRun.stdout}`);
+    const connectorRun = JSON.parse(
+      await callTool('nocobase.run', { args: ['whoami', '--json'], timeout: 60000 }),
+    );
+    assert.equal(
+      connectorRun.exitCode,
+      0,
+      `dotted connector run failed: ${connectorRun.stderr || connectorRun.stdout}`,
+    );
+    const connectorIdentity = JSON.parse(connectorRun.stdout);
+    assert.equal(
+      connectorIdentity.ok,
+      true,
+      `dotted connector run returned an unsuccessful NocoBase response: ${connectorRun.stdout}`,
+    );
     const scenarios = JSON.parse(await callTool('harness__list_e2e_scenarios'));
     assert.ok(Array.isArray(scenarios) && scenarios.length >= 3);
   }
