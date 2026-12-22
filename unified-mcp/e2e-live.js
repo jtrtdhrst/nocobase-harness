@@ -205,6 +205,7 @@ async function runProbe(targetUrl = coolifyUrl) {
     assert.ok((await call('coolify__list_applications')).trim().length > 0);
     assert.ok((await call('colify.system', { action: 'health' })).trim().length > 0);
   }
+  let harnessScenarioCount = 0;
   if (profile !== 'coolify') {
     assert.ok((await call('nocobase__issue_status_list')).trim().length > 0);
     assert.ok((await call('nocobase.studio_overview', {})).trim().length > 0);
@@ -228,6 +229,28 @@ async function runProbe(targetUrl = coolifyUrl) {
     );
     const scenarios = JSON.parse(await call('harness__list_e2e_scenarios'));
     assert.ok(Array.isArray(scenarios) && scenarios.length >= 3);
+    assert.ok(
+      scenarios.every(
+        (scenario) =>
+          typeof scenario.description === 'string' && scenario.description.startsWith('GET '),
+      ),
+      'live E2E only runs registered read-only GET scenarios',
+    );
+    const scenarioResults = JSON.parse(await call('harness__run_all_e2e_scenarios'));
+    assert.ok(Array.isArray(scenarioResults), 'run_all_e2e_scenarios should return an array');
+    assert.equal(
+      scenarioResults.length,
+      scenarios.length,
+      `expected ${scenarios.length} scenario results, got ${scenarioResults.length}`,
+    );
+    for (const result of scenarioResults) {
+      assert.equal(
+        result.ok,
+        true,
+        `harness scenario ${result.name} failed: ${JSON.stringify(result.steps || result)}`,
+      );
+    }
+    harnessScenarioCount = scenarioResults.length;
   }
 
   if (sessionId) {
@@ -241,7 +264,9 @@ async function runProbe(targetUrl = coolifyUrl) {
       },
     }).catch(() => {});
   }
-  console.log(`E2E PASS - unified-mcp profile ${profile}: ${tools.length} tools, commit ${health.commit || 'unknown'}`);
+  console.log(
+    `E2E PASS - unified-mcp profile ${profile}: ${tools.length} tools, commit ${health.commit || 'unknown'}${profile === 'coolify' ? '' : `, ${harnessScenarioCount} read-only harness scenarios passed`}`,
+  );
 }
 
 async function main() {
