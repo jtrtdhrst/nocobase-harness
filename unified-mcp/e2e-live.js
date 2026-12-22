@@ -1,0 +1,195 @@
+'use strict';
+
+// Live E2E probe for the deployed unified Coolify + NocoBase MCP endpoint.
+const assert = require('node:assert');
+
+const PROTOCOL_VERSION = '2025-03-26';
+const url = process.env.COOLIFY_MCP_E2E_URL || 'https://coolify-mcp.kompaszbiorek.pl/mcp';
+const expectCommit = (process.env.E2E_EXPECT_COMMIT || '').toLowerCase();
+const requireLive = process.env.E2E_REQUIRE_LIVE === '1';
+const pollMs = Number(process.env.E2E_DEPLOY_POLL_MS || 10000);
+const timeoutMs = Number(process.env.E2E_DEPLOY_TIMEOUT_MS || 900000);
+const probeAttempts = Number(process.env.E2E_PROBE_ATTEMPTS || 4);
+const probeRetryMs = Number(process.env.E2E_PROBE_RETRY_MS || 5000);
+const cfHeaders = {};
+if (process.env.COOLIFY_MCP_CF_ACCESS_CLIENT_ID) {
+  cfHeaders['CF-Access-Client-Id'] = process.env.COOLIFY_MCP_CF_ACCESS_CLIENT_ID;
+}
+if (process.env.COOLIFY_MCP_CF_ACCESS_CLIENT_SECRET) {
+  cfHeaders['CF-Access-Client-Secret'] = process.env.COOLIFY_MCP_CF_ACCESS_CLIENT_SECRET;
+}
+const authToken = process.env.COOLIFY_MCP_E2E_TOKEN || 'coolify-live-e2e-token';
+
+let nextId = 1;
+let sessionId = null;
+
+function endpoint() {
+  const parsed = new URL(url);
+  if (requireLive) {
+    assert.equal(parsed.protocol, 'https:', 'E2E_REQUIRE_LIVE=1 requires an https MCP URL');
+    const host = parsed.hostname.toLowerCase();
+    assert.ok(
+      host !== 'localhost' && host !== '::1' && !host.startsWith('127.') && !host.endsWith('.localhost'),
+      `E2E_REQUIRE_LIVE=1 requires a deployed MCP host, got ${parsed.hostname}`,
+    );
+  }
+  return parsed;
+}
+
+function parseBody(text, contentType) {
+  if ((contentType || '').includes('text/event-stream')) {
+    const dataLines = text
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5).trim())
+      .filter(Boolean);
+    return JSON.parse(dataLines.at(-1) || text);
+  }
+  return text ? JSON.parse(text) : null;
+}
+
+async function post(payload) {
+  const headers = {
+    accept: 'application/json, text/event-stream',
+    'content-type': 'application/json',
+    authorization: `Bearer ${authToken}`,
+    'mcp-protocol-version': PROTOCOL_VERSION,
+    ...cfHeaders,
+  };
+  if (sessionId) headers['mcp-session-id'] = sessionId;
+  const response = await fetch(endpoint(), {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const responseSession = response.headers.get('mcp-session-id');
+  if (responseSession) sessionId = responseSession;
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status} for ${payload.method}: ${text.slice(0, 500)}`);
+  }
+  if (!text) return null;
+  return parseBody(text, response.headers.get('content-type'));
+}
+
+async function callTool(name, args) {
+  const response = await post({
+    jsonrpc: '2.0',
+    id: nextId++,
+    method: 'tools/call',
+    params: { name, arguments: args || {} },
+  });
+  if (response?.error) throw new Error(`tools/call ${name} failed: ${response.error.message}`);
+  const result = response.result;
+  assert.ok(result, `tools/call ${name} returned no result`);
+  assert.notEqual(result.isError, true, `tools/call ${name} returned an error: ${JSON.stringify(result.content)}`);
+  const text = result.content?.find((item) => item.type === 'text')?.text || '';
+  assert.ok(text.trim().length > 0, `tools/call ${name} returned empty text`);
+  return text;
+}
+
+async function waitForDeployedCommit() {
+  if (!expectCommit) return;
+  const parsed = endpoint();
+  const healthUrl = new URL('/healthz', parsed);
+  const deadline = Date.now() + timeoutMs;
+  let last = 'no response';
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(healthUrl, { headers: cfHeaders });
+      const text = await response.text();
+      if (response.ok) {
+        const body = JSON.parse(text);
+        const commit = String(body.commit || '').toLowerCase();
+        if (body.service === 'unified-mcp' && commit && (commit.startsWith(expectCommit) || expectCommit.startsWith(commit))) {
+          return body;
+        }
+        last = `service=${body.service} commit=${commit || 'missing'} tools=${body.tools}`;
+      } else {
+        last = `HTTP ${response.status}: ${text.slice(0, 200)}`;
+      }
+    } catch (error) {
+      last = error instanceof Error ? error.message : String(error);
+    }
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+  throw new Error(`Timed out waiting for unified-mcp commit ${expectCommit}: ${last}`);
+}
+
+async function runProbe() {
+  const health = await (await fetch(new URL('/healthz', endpoint()), { headers: cfHeaders })).json();
+  assert.equal(health.service, 'unified-mcp');
+  assert.ok(health.tools >= 65, `expected combined tool catalog, got ${health.tools}`);
+  assert.ok(Array.isArray(health.upstreams) && health.upstreams.length >= 3);
+  for (const upstream of health.upstreams) {
+    assert.equal(upstream.connected, true, `upstream ${upstream.name} is disconnected`);
+  }
+
+  const initialized = await post({
+    jsonrpc: '2.0',
+    id: nextId++,
+    method: 'initialize',
+    params: {
+      protocolVersion: PROTOCOL_VERSION,
+      capabilities: {},
+      clientInfo: { name: 'unified-mcp-live-e2e', version: '1.0.0' },
+    },
+  });
+  assert.ok(initialized?.result?.serverInfo?.name, 'initialize should return server info');
+  await post({ jsonrpc: '2.0', method: 'notifications/initialized', params: {} });
+
+  const listed = await post({ jsonrpc: '2.0', id: nextId++, method: 'tools/list', params: {} });
+  const tools = listed?.result?.tools;
+  assert.ok(Array.isArray(tools), 'tools/list should return tools');
+  assert.ok(tools.length >= 65, `expected at least 65 tools, got ${tools.length}`);
+  assert.equal(new Set(tools.map((tool) => tool.name)).size, tools.length, 'tool names should be unique');
+  assert.ok(tools.every((tool) => tool.inputSchema && tool.inputSchema.type === 'object'));
+  for (const namespace of ['coolify__', 'nocobase__', 'harness__']) {
+    assert.ok(tools.some((tool) => tool.name.startsWith(namespace)), `missing ${namespace} tools`);
+  }
+
+  assert.match(await callTool('coolify__get_mcp_version'), /3\.10\.2/);
+  assert.ok((await callTool('coolify__get_version')).trim().length > 0);
+  assert.ok((await callTool('coolify__get_infrastructure_overview')).trim().length > 0);
+  assert.ok((await callTool('coolify__find_issues')).trim().length > 0);
+  assert.ok((await callTool('coolify__list_applications')).trim().length > 0);
+  assert.ok((await callTool('nocobase__issue_status_list')).trim().length > 0);
+  const scenarios = JSON.parse(await callTool('harness__list_e2e_scenarios'));
+  assert.ok(Array.isArray(scenarios) && scenarios.length >= 3);
+
+  if (sessionId) {
+    await fetch(endpoint(), {
+      method: 'DELETE',
+      headers: {
+        authorization: `Bearer ${authToken}`,
+        'mcp-protocol-version': PROTOCOL_VERSION,
+        'mcp-session-id': sessionId,
+        ...cfHeaders,
+      },
+    }).catch(() => {});
+  }
+  console.log(`E2E PASS — unified-mcp ${tools.length} tools, commit ${health.commit || 'unknown'}`);
+}
+
+async function main() {
+  await waitForDeployedCommit();
+  let lastError;
+  for (let attempt = 1; attempt <= probeAttempts; attempt += 1) {
+    sessionId = null;
+    try {
+      await runProbe();
+      return;
+    } catch (error) {
+      lastError = error;
+      if (attempt < probeAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, probeRetryMs));
+      }
+    }
+  }
+  throw lastError;
+}
+
+main().catch((error) => {
+  console.error(`E2E FAIL — ${error instanceof Error ? error.stack || error.message : String(error)}`);
+  process.exitCode = 1;
+});
