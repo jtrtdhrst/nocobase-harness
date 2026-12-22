@@ -199,6 +199,12 @@ test("unified-mcp aggregates stdio and http upstreams behind one MCP endpoint", 
   });
   assert.equal(legacyRun.content[0].text, "run:whoami --json");
 
+  const dottedRun = await client.callTool({
+    name: "nocobase.run",
+    arguments: { args: ["whoami", "--json"], timeout: 10000 },
+  });
+  assert.equal(dottedRun.content[0].text, "run:whoami --json");
+
   const envCheck = await client.callTool({ name: "nocobase__env_check", arguments: {} });
   assert.equal(envCheck.content[0].text, "secret-token");
 
@@ -208,6 +214,29 @@ test("unified-mcp aggregates stdio and http upstreams behind one MCP endpoint", 
   const missing = await client.callTool({ name: "nocobase__missing", arguments: {} });
   assert.equal(missing.isError, true);
   assert.match(missing.content[0].text, /Unknown tool/);
+
+  const nocobaseProfileClient = new Client({
+    name: "unified-mcp-nocobase-profile-test",
+    version: "1.0.0",
+  });
+  await nocobaseProfileClient.connect(
+    new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/nocobase/mcp`)),
+  );
+  try {
+    const connectorRun = await nocobaseProfileClient.callTool({
+      name: "nocobase.run",
+      arguments: { args: ["whoami", "--json"], timeout: 10000 },
+    });
+    assert.equal(connectorRun.content[0].text, "run:whoami --json");
+    const hiddenPing = await nocobaseProfileClient.callTool({
+      name: "http__ping",
+      arguments: {},
+    });
+    assert.equal(hiddenPing.isError, true);
+    assert.match(hiddenPing.content[0].text, /Unknown tool/);
+  } finally {
+    await nocobaseProfileClient.close();
+  }
 
   assert.match(stderr, /listening on http:\/\/127\.0\.0\.1:/);
 });

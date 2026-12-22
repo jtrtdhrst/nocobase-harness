@@ -116,6 +116,9 @@ test("default built-in upstreams expose all Coolify, NocoBase and harness tools"
       const forbidden = await coolifyClient.callTool({ name: "nocobase__issue_status_list", arguments: {} });
       assert.equal(forbidden.isError, true);
       assert.match(forbidden.content[0].text, /Unknown tool/);
+      const forbiddenDotted = await coolifyClient.callTool({ name: "nocobase.run", arguments: {} });
+      assert.equal(forbiddenDotted.isError, true);
+      assert.match(forbiddenDotted.content[0].text, /Unknown tool/);
     } finally {
       await coolifyClient.close();
     }
