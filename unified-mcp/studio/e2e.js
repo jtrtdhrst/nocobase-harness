@@ -180,6 +180,11 @@ async function main() {
       "studio_overview",
       "studio_task_board",
       "studio_issue_progress",
+      "studio_queue_wait",
+      "studio_issue_runs",
+      "studio_run_events",
+      "studio_runtime_work",
+      "studio_runtime_runs",
       "studio_start_issue",
       "issue_search",
       "issue_get",
@@ -207,6 +212,7 @@ async function main() {
       ["memory", "list", "--json"],
       ["project", "list", "--json"],
       ["issue", "search", "--limit", "1", "--json"],
+      ["runtime", "list", "--json"],
     ];
     if (commands.length) {
       const docs = decodeToolResult(await client.callTool({
@@ -215,14 +221,23 @@ async function main() {
       }), "studio_docs issue");
       assert.ok(docs.stdout.length > 0, "Studio must return issue command documentation");
       console.log("PASS studio_docs issue");
-      for (const topic of [["board", "get"], ["issue", "progress"], ["board", "start"]]) {
+      for (const topic of [
+        ["board", "get"],
+        ["issue", "progress"],
+        ["board", "start"],
+        ["board", "wait"],
+        ["issue", "runs"],
+        ["run", "events"],
+        ["runtime", "work"],
+        ["runtime", "runs"],
+      ]) {
         const docResult = decodeToolResult(await client.callTool({
           name: "studio_docs",
           arguments: { topic },
         }), `studio_docs ${topic.join(" ")}`);
         assert.ok(docResult.stdout.length > 0, `Studio must document ${topic.join(" ")}`);
       }
-      console.log("PASS documented board get, issue progress and board start commands");
+      console.log("PASS documented board and issue diagnostics, run events and runner work/history commands");
 
       const overview = decodeMemoryResult(await client.callTool({ name: "studio_overview", arguments: {} }), "studio_overview");
       assert.equal(overview.ok, true, JSON.stringify(overview.checks));
@@ -231,6 +246,7 @@ async function main() {
     }
     const e2eProjectName = process.env.NB_STUDIO_E2E_PROJECT_NAME || "Legal AI First";
     let e2eProjectId;
+    let e2eRuntime;
     let availableProjectNames = [];
     for (const args of commands) {
       const command = args.join(" ");
@@ -239,6 +255,12 @@ async function main() {
         const projects = JSON.parse(payload.stdout).result?.data || [];
         availableProjectNames = projects.map((project) => project.name).filter(Boolean);
         e2eProjectId = projects.find((project) => project.name === e2eProjectName)?.id;
+      }
+      if (args[0] === "runtime" && args[1] === "list") {
+        const data = JSON.parse(payload.stdout).result?.data;
+        const runtimes = Array.isArray(data) ? data : Array.isArray(data?.rows) ? data.rows : [];
+        const runtime = runtimes.find((row) => row?.id || row?.identifier || row?.name);
+        e2eRuntime = runtime?.id || runtime?.identifier || runtime?.name;
       }
       console.log(`PASS ${command}`);
     }
@@ -264,6 +286,42 @@ async function main() {
       assert.equal(progressEnvelope.ok, true);
       assert.equal(typeof progressEnvelope.result?.data?.state, "string");
       console.log(`PASS concise task board (${board.total} rows) and progress for ${board.issues[0].identifier}`);
+
+      const issueRuns = decodeToolResult(await client.callTool({
+        name: "studio_issue_runs",
+        arguments: { issue: board.issues[0].identifier, limit: 5 },
+      }), "studio_issue_runs");
+      const issueRunsEnvelope = JSON.parse(issueRuns.stdout);
+      assert.equal(issueRunsEnvelope.ok, true, issueRunsEnvelope.error?.message || "issue runs failed");
+      assert.ok(Array.isArray(issueRunsEnvelope.result?.data), "issue runs should return a data array");
+      const firstRun = issueRunsEnvelope.result.data[0];
+      if (firstRun?.id) {
+        const events = decodeToolResult(await client.callTool({
+          name: "studio_run_events",
+          arguments: { run: firstRun.id, limit: 10 },
+        }), "studio_run_events");
+        const eventsEnvelope = JSON.parse(events.stdout);
+        assert.equal(eventsEnvelope.ok, true, eventsEnvelope.error?.message || "run events failed");
+        assert.ok(Array.isArray(eventsEnvelope.result?.data), "run events should return a data array");
+        console.log(`PASS issue run history and transcript for ${board.issues[0].identifier}`);
+      } else {
+        console.log(`SKIP studio_run_events — ${board.issues[0].identifier} has no visible run`);
+      }
+
+      if (e2eRuntime) {
+        for (const [name, args] of [
+          ["studio_runtime_work", { runtime: e2eRuntime }],
+          ["studio_runtime_runs", { runtime: e2eRuntime }],
+        ]) {
+          const result = decodeToolResult(await client.callTool({ name, arguments: args }), name);
+          const envelope = JSON.parse(result.stdout);
+          assert.equal(envelope.ok, true, envelope.error?.message || `${name} failed`);
+          assert.ok(Array.isArray(envelope.result?.data), `${name} should return a data array`);
+        }
+        console.log(`PASS current work and recent runs for runner ${e2eRuntime}`);
+      } else {
+        console.log("SKIP runner work/history — Studio returned no visible runtime");
+      }
 
       await exerciseKnowledgeCrud(client, e2eProjectId);
     }
