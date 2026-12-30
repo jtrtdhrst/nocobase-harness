@@ -42,15 +42,16 @@ $env:NB_STUDIO_E2E_MEMORY_ONLY = "1"
 node studio/e2e.js
 ```
 
-Run the gateway:
+Run the gateway from the repository root:
 
 ```powershell
-$env:COOLIFY_ACCESS_TOKEN = (Get-Content C:\Users\milos\.secrets\coolify-api-token.txt -Raw).Trim()
-$env:SOURCE_COMMIT = git -C C:\Users\milos\Projects\nocobase-harness rev-parse HEAD
-node C:\Users\milos\Projects\nocobase-harness\unified-mcp\server.mjs
+cd unified-mcp
+# Load COOLIFY_ACCESS_TOKEN from your local secret manager.
+$env:SOURCE_COMMIT = git -C .. rev-parse HEAD
+node .\server.mjs
 ```
 
-On this Windows host the startup script `C:\Users\milos\tools\mcp-stack\start-mcp-stack.ps1` starts the unified gateway on port `3108` and keeps the local GitHub/Ubuntu gateways on `3105`/`3106`.
+The owner's Windows startup script is kept outside this repository. It starts the unified gateway on port `3108` and keeps the local GitHub/Ubuntu gateways on `3105`/`3106`.
 
 ## Deployment and verification
 

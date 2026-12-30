@@ -2,12 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main, 'agent/**']
+    branches: [main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
-  group: nocobase-harness-ci-${{ github.ref }}
+  group: nocobase-harness-ci-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
