@@ -37,3 +37,8 @@ test('live E2E fails immediately when target-specific Access credentials are abs
     /NOCOBASE_MCP_CF_ACCESS_CLIENT_ID and NOCOBASE_MCP_CF_ACCESS_CLIENT_SECRET/,
   );
 });
+
+test('live E2E recognizes local gateway alias paths', () => {
+  assert.equal(targetProfile('http://127.0.0.1:3108/coolify/mcp'), 'coolify');
+  assert.equal(targetProfile('http://127.0.0.1:3108/nocobase/mcp'), 'nocobase');
+});
