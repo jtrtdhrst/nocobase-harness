@@ -750,6 +750,64 @@ function validateStudioIssueInput(input) {
   return { issue: input.issue.trim() };
 }
 
+function validateStudioFields(input, required, optional = []) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { error: "arguments must be an object" };
+  const allowed = new Set([...required, ...optional]);
+  if (Object.keys(input).some((key) => !allowed.has(key))) return { error: `only ${[...allowed].join(", ")} are supported` };
+  const output = {};
+  for (const field of required) {
+    if (typeof input[field] !== "string" || !input[field].trim() || input[field].length > 200 || input[field].includes("\0")) {
+      return { error: `${field} must be a non-empty identifier of at most 200 characters without NUL bytes` };
+    }
+    output[field] = input[field].trim();
+  }
+  for (const field of optional) {
+    if (input[field] === undefined) continue;
+    if (field === "limit") {
+      const maximum = required.includes("run") ? 200 : 100;
+      if (!Number.isInteger(input[field]) || input[field] < 1 || input[field] > maximum) {
+        return { error: `limit must be an integer from 1 to ${maximum}` };
+      }
+      output[field] = input[field];
+    } else if (field === "after") {
+      if (!Number.isSafeInteger(input[field]) || input[field] < 0) return { error: "after must be a non-negative safe integer" };
+      output[field] = input[field];
+    } else if (field === "types") {
+      const supportedTypes = new Set(["text", "thinking", "toolUse", "toolResult", "permission", "input", "checkout", "status", "error", "usage"]);
+      if (!Array.isArray(input[field]) || input[field].length > supportedTypes.size ||
+          input[field].some((type) => typeof type !== "string" || !supportedTypes.has(type)) ||
+          new Set(input[field]).size !== input[field].length) {
+        return { error: "types must be a unique array of supported run event types" };
+      }
+      output[field] = input[field];
+    } else if (typeof input[field] !== "string" || !input[field].trim() || input[field].length > 2048 || input[field].includes("\0")) {
+      return { error: `${field} must be a non-empty string of at most 2048 characters without NUL bytes` };
+    } else {
+      output[field] = input[field].trim();
+    }
+  }
+  return { input: output };
+}
+
+function buildStudioDiagnosticArgs(name, input) {
+  if (name === "studio_queue_wait") return ["board", "wait", input.issue, input.agent, "--json"];
+  if (name === "studio_issue_runs") {
+    return ["issue", "runs", input.issue, "--limit", String(input.limit ?? 20), ...(input.pageToken ? ["--page-token", input.pageToken] : []), "--json"];
+  }
+  if (name === "studio_run_events") {
+    return [
+      "run", "events", input.run,
+      ...(input.types || []).flatMap((type) => ["--type", type]),
+      ...(input.after === undefined ? [] : ["--after", String(input.after)]),
+      "--limit", String(input.limit ?? 50),
+      "--json",
+    ];
+  }
+  if (name === "studio_runtime_work") return ["runtime", "work", input.runtime, "--json"];
+  if (name === "studio_runtime_runs") return ["runtime", "runs", input.runtime, ...(input.cursor ? ["--cursor", input.cursor] : []), "--json"];
+  return null;
+}
+
 function studioToolDefinitions() {
   return [
     {
@@ -794,6 +852,81 @@ function studioToolDefinitions() {
         type: "object",
         properties: { issue: { type: "string", description: "Issue identifier, such as PM-46." } },
         required: ["issue"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    {
+      name: "studio_queue_wait",
+      title: "Diagnose a queued Studio run",
+      description: "Read Studio's candidate-runner diagnosis for one queued issue and agent. Uses the documented board wait command and can return QUEUED_RUN_NOT_FOUND when no such queued run exists.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          issue: { type: "string", minLength: 1, maxLength: 200, description: "Issue identifier, such as PM-46." },
+          agent: { type: "string", minLength: 1, maxLength: 200, description: "Agent identifier that owns the queued run." },
+        },
+        required: ["issue", "agent"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    {
+      name: "studio_issue_runs",
+      title: "List recent runs for a Studio issue",
+      description: "Read Studio's native run history for an issue, newest first. Supports bounded paging and preserves the CLI response.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          issue: { type: "string", minLength: 1, maxLength: 200, description: "Issue identifier, such as PM-46." },
+          limit: { type: "integer", minimum: 1, maximum: 100, description: "Maximum runs to return (default 20)." },
+          pageToken: { type: "string", minLength: 1, maxLength: 2048, description: "Continuation token from the previous page." },
+        },
+        required: ["issue"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    {
+      name: "studio_run_events",
+      title: "Read Studio run events",
+      description: "Read a bounded page of native run transcript events. Use after with the prior response meta.lastSeq to continue.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          run: { type: "string", minLength: 1, maxLength: 200, description: "Studio run identifier." },
+          after: { type: "integer", minimum: 0, description: "Return events after this sequence number." },
+          limit: { type: "integer", minimum: 1, maximum: 200, description: "Maximum events to return (default 50)." },
+          types: { type: "array", items: { type: "string", enum: ["text", "thinking", "toolUse", "toolResult", "permission", "input", "checkout", "status", "error", "usage"] }, maxItems: 10, uniqueItems: true, description: "Optional event types to include." },
+        },
+        required: ["run"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    {
+      name: "studio_runtime_work",
+      title: "List current work held by a Studio runner",
+      description: "Read runs and jobs currently dispatched to or running on one runner, using the native runtime work command.",
+      inputSchema: {
+        type: "object",
+        properties: { runtime: { type: "string", minLength: 1, maxLength: 200, description: "Studio runner identifier." } },
+        required: ["runtime"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    {
+      name: "studio_runtime_runs",
+      title: "List recent runs on a Studio runner",
+      description: "Read up to twenty recent runs on one runner; use cursor from meta.nextCursor to continue.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          runtime: { type: "string", minLength: 1, maxLength: 200, description: "Studio runner identifier." },
+          cursor: { type: "string", minLength: 1, maxLength: 2048, description: "Continuation cursor from the previous page." },
+        },
+        required: ["runtime"],
         additionalProperties: false,
       },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -949,6 +1082,19 @@ function createServer({ execFileImpl = execFile, platform = process.platform, en
         ? ["issue", "progress", parsed.issue, "--json"]
         : ["board", "start", parsed.issue, "--json"];
       return runCli(args, DEFAULT_TIMEOUT_MS);
+    }
+    if (["studio_queue_wait", "studio_issue_runs", "studio_run_events", "studio_runtime_work", "studio_runtime_runs"].includes(request.params.name)) {
+      const schemas = {
+        studio_queue_wait: { required: ["issue", "agent"], optional: [] },
+        studio_issue_runs: { required: ["issue"], optional: ["limit", "pageToken"] },
+        studio_run_events: { required: ["run"], optional: ["after", "limit", "types"] },
+        studio_runtime_work: { required: ["runtime"], optional: [] },
+        studio_runtime_runs: { required: ["runtime"], optional: ["cursor"] },
+      };
+      const schema = schemas[request.params.name];
+      const parsed = validateStudioFields(request.params.arguments, schema.required, schema.optional);
+      if (parsed.error) return toolError("INVALID_ARGUMENT", parsed.error);
+      return runCli(buildStudioDiagnosticArgs(request.params.name, parsed.input), DEFAULT_TIMEOUT_MS);
     }
     if (request.params.name.startsWith("project_memory_")) {
       return callProjectMemoryTool(request.params.name, request.params.arguments, env, cwd);

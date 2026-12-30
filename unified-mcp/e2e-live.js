@@ -19,9 +19,12 @@ let nextId = 1;
 let sessionId = null;
 
 function targetProfile(targetUrl = coolifyUrl) {
-  const host = endpoint(targetUrl).hostname.toLowerCase();
+  const parsed = endpoint(targetUrl);
+  const host = parsed.hostname.toLowerCase();
   if (host.startsWith('mcp-nocobase.')) return 'nocobase';
   if (host.startsWith('coolify-mcp.')) return 'coolify';
+  if (/^\/(?:nocobase)(?:\/|$)/.test(parsed.pathname)) return 'nocobase';
+  if (/^\/(?:coolify)(?:\/|$)/.test(parsed.pathname)) return 'coolify';
   return 'all';
 }
 
@@ -117,10 +120,30 @@ async function callTool(name, args, targetUrl = coolifyUrl) {
   return text;
 }
 
+function healthEndpoint(targetUrl) {
+  const parsed = endpoint(targetUrl);
+  const localProfile = parsed.pathname.match(/^\/(coolify|nocobase)(?=\/|$)/)?.[1];
+  return new URL(localProfile ? `/${localProfile}/healthz` : "/healthz", parsed);
+}
+
+async function fetchHealth(targetUrl) {
+  const response = await fetch(healthEndpoint(targetUrl), { headers: cloudflareAccessHeaders(targetUrl) });
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(`GET /healthz returned HTTP ${response.status}: ${text.slice(0, 300)}`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    const contentType = response.headers.get("content-type") || "unknown content type";
+    throw new Error(`GET /healthz returned non-JSON (HTTP ${response.status}, ${contentType}): ${text.slice(0, 200)}`);
+  }
+}
+
 async function waitForDeployedCommit(targetUrl = coolifyUrl) {
   if (!expectCommit) return;
   const parsed = endpoint(targetUrl);
-  const healthUrl = new URL('/healthz', parsed);
+  const healthUrl = healthEndpoint(targetUrl);
   const cfHeaders = cloudflareAccessHeaders(targetUrl);
   const deadline = Date.now() + timeoutMs;
   let last = 'no response';
@@ -129,12 +152,19 @@ async function waitForDeployedCommit(targetUrl = coolifyUrl) {
       const response = await fetch(healthUrl, { headers: cfHeaders });
       const text = await response.text();
       if (response.ok) {
-        const body = JSON.parse(text);
-        const commit = String(body.commit || '').toLowerCase();
-        if (body.service === 'unified-mcp' && commit && (commit.startsWith(expectCommit) || expectCommit.startsWith(commit))) {
-          return body;
+        let body;
+        try {
+          body = JSON.parse(text);
+        } catch {
+          last = `HTTP ${response.status} returned non-JSON (${response.headers.get('content-type') || 'unknown content type'}): ${text.slice(0, 200)}`;
         }
-        last = `service=${body.service} commit=${commit || 'missing'} tools=${body.tools}`;
+        if (body) {
+          const commit = String(body.commit || '').toLowerCase();
+          if (body.service === 'unified-mcp' && commit && (commit.startsWith(expectCommit) || expectCommit.startsWith(commit))) {
+            return body;
+          }
+          last = `service=${body.service} commit=${commit || 'missing'} tools=${body.tools}`;
+        }
       } else if (response.status === 401 || response.status === 403) {
         const names = accessCredentialNames(targetUrl);
         throw new Error(
@@ -156,10 +186,10 @@ async function runProbe(targetUrl = coolifyUrl) {
   const postToTarget = (payload) => post(payload, targetUrl);
   const call = (name, args) => callTool(name, args, targetUrl);
   const profile = targetProfile(targetUrl);
-  const health = await (await fetch(new URL('/healthz', endpoint(targetUrl)), { headers: cloudflareAccessHeaders(targetUrl) })).json();
+  const health = await fetchHealth(targetUrl);
   assert.equal(health.service, 'unified-mcp');
   assert.equal(health.profile, profile);
-  const expectedTools = { coolify: 46, nocobase: 29, all: 75 }[profile];
+  const expectedTools = { coolify: 46, nocobase: 34, all: 80 }[profile];
   assert.equal(health.tools, expectedTools, `expected ${expectedTools} tools for profile ${profile}, got ${health.tools}`);
   assert.ok(Array.isArray(health.upstreams) && health.upstreams.length > 0);
   for (const upstream of health.upstreams) {
@@ -243,14 +273,25 @@ async function runProbe(targetUrl = coolifyUrl) {
       scenarios.length,
       `expected ${scenarios.length} scenario results, got ${scenarioResults.length}`,
     );
+    let skippedScenarioCount = 0;
     for (const result of scenarioResults) {
+      if (result.skipped === true) {
+        skippedScenarioCount += 1;
+        const reason = result.error || result.reason || "required NocoBase API authentication is not configured";
+        if (requireLive) {
+          throw new Error(`harness scenario ${result.name} was skipped: ${reason}; configure NOCOBASE_API_KEY or NB_STUDIO_API_KEY, or both NOCOBASE_USERNAME and NOCOBASE_PASSWORD in the workflow secrets`);
+        }
+        console.log(`SKIP harness scenario ${result.name}: ${reason}`);
+        continue;
+      }
       assert.equal(
         result.ok,
         true,
         `harness scenario ${result.name} failed: ${JSON.stringify(result.steps || result)}`,
       );
+      harnessScenarioCount += 1;
     }
-    harnessScenarioCount = scenarioResults.length;
+    if (skippedScenarioCount) console.log(`SKIP ${skippedScenarioCount} live harness scenarios`);
   }
 
   if (sessionId) {

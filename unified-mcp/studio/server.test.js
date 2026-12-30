@@ -278,6 +278,11 @@ test("lists typed project memory tools alongside the CLI bridge", async () => {
       "studio_overview",
       "studio_task_board",
       "studio_issue_progress",
+      "studio_queue_wait",
+      "studio_issue_runs",
+      "studio_run_events",
+      "studio_runtime_work",
+      "studio_runtime_runs",
       "studio_start_issue",
       "issue_search",
       "issue_get",
@@ -334,6 +339,48 @@ test("studio_docs rejects malformed topics before invoking nb-studio", async () 
   assert.equal(optionTopic.isError, true);
 });
 
+test("Studio diagnostic tools map to native read-only nb-studio commands", async () => {
+  const cases = [
+    { name: "studio_queue_wait", input: { issue: "PM-46", agent: "agent-1" }, expected: ["board", "wait", "PM-46", "agent-1", "--json"] },
+    { name: "studio_issue_runs", input: { issue: "PM-46", limit: 5, pageToken: "page-2" }, expected: ["issue", "runs", "PM-46", "--limit", "5", "--page-token", "page-2", "--json"] },
+    { name: "studio_run_events", input: { run: "run-1", types: ["error", "toolResult"], after: 12, limit: 25 }, expected: ["run", "events", "run-1", "--type", "error", "--type", "toolResult", "--after", "12", "--limit", "25", "--json"] },
+    { name: "studio_runtime_work", input: { runtime: "runner-1" }, expected: ["runtime", "work", "runner-1", "--json"] },
+    { name: "studio_runtime_runs", input: { runtime: "runner-1", cursor: "cursor-2" }, expected: ["runtime", "runs", "runner-1", "--cursor", "cursor-2", "--json"] },
+  ];
+
+  for (const entry of cases) {
+    let invocation;
+    const result = await callTool({
+      platform: "linux",
+      execFileImpl: (file, args, options, callback) => {
+        invocation = { file, args, options };
+        callback(null, Buffer.from(JSON.stringify({ ok: true, result: { data: [] } }), "utf8"), Buffer.alloc(0));
+      },
+    }, entry.name, entry.input);
+    assert.deepEqual(invocation.args, entry.expected, entry.name);
+    assert.equal(parseResult(result).exitCode, 0, entry.name);
+    assert.equal(invocation.options.shell, undefined, "native CLI arguments must not pass through a shell");
+  }
+});
+
+test("Studio diagnostic tools reject malformed pagination and unknown arguments before execution", async () => {
+  let invoked = false;
+  const result = await callTool({
+    platform: "linux",
+    execFileImpl: () => { invoked = true; },
+  }, "studio_run_events", { run: "run-1", after: -1 });
+  assert.equal(result.isError, true);
+  assert.equal(parseResult(result).error.code, "INVALID_ARGUMENT");
+  assert.equal(invoked, false);
+
+  const unknown = await callTool({
+    platform: "linux",
+    execFileImpl: () => { invoked = true; },
+  }, "studio_issue_runs", { issue: "PM-46", surprise: true });
+  assert.equal(unknown.isError, true);
+  assert.equal(parseResult(unknown).error.code, "INVALID_ARGUMENT");
+  assert.equal(invoked, false);
+});
 test("studio_task_board summarizes waits and runner queue without returning task descriptions", async () => {
   const board = {
     ok: true,

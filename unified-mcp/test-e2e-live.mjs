@@ -30,7 +30,7 @@ function toolNames(profile) {
         "harness__run_all_e2e_scenarios",
       ];
   const prefix = profile === "coolify" ? "coolify__mock_tool_" : "nocobase__mock_tool_";
-  while (names.length < (profile === "coolify" ? 46 : 29)) {
+  while (names.length < (profile === "coolify" ? 46 : 34)) {
     names.push(`${prefix}${names.length}`);
   }
   return names.map((name) => ({ name, inputSchema: { type: "object", properties: {} } }));
@@ -66,7 +66,8 @@ async function startMock() {
   const seenProfiles = new Set();
   const server = createServer(async (request, response) => {
     const host = String(request.headers.host || "").toLowerCase();
-    const profile = host.startsWith("coolify-mcp.") ? "coolify" : "nocobase";
+    const requestPath = String(request.url || "");
+    const profile = host.startsWith("coolify-mcp.") || requestPath.startsWith("/coolify/") ? "coolify" : "nocobase";
     const expected = expectedTokens[profile];
     if (
       request.headers["cf-access-client-id"] !== expected.id ||
@@ -77,7 +78,7 @@ async function startMock() {
       return;
     }
     seenProfiles.add(profile);
-    if (request.url === "/healthz") {
+    if (request.url.endsWith("/healthz")) {
       response.writeHead(200, { "content-type": "application/json" });
       response.end(JSON.stringify({
         ok: true,
@@ -85,7 +86,7 @@ async function startMock() {
         transport: "http",
         commit: "mock-commit",
         profile,
-        tools: profile === "coolify" ? 46 : 29,
+        tools: profile === "coolify" ? 46 : 34,
         upstreams: (profile === "coolify" ? ["coolify"] : ["nocobase", "harness"])
           .map((name) => ({ name, connected: true })),
       }));
@@ -140,8 +141,8 @@ test("live E2E routes separate Cloudflare tokens and runs every read-only harnes
   t.after(() => new Promise((resolve) => mock.server.close(resolve)));
   const env = {
     ...process.env,
-    COOLIFY_MCP_E2E_URL: `http://coolify-mcp.localhost:${mock.port}/mcp`,
-    NOCOBASE_MCP_E2E_URL: `http://mcp-nocobase.localhost:${mock.port}/mcp`,
+    COOLIFY_MCP_E2E_URL: `http://127.0.0.1:${mock.port}/coolify/mcp`,
+    NOCOBASE_MCP_E2E_URL: `http://127.0.0.1:${mock.port}/nocobase/mcp`,
     COOLIFY_MCP_CF_ACCESS_CLIENT_ID: expectedTokens.coolify.id,
     COOLIFY_MCP_CF_ACCESS_CLIENT_SECRET: expectedTokens.coolify.secret,
     NOCOBASE_MCP_CF_ACCESS_CLIENT_ID: expectedTokens.nocobase.id,
@@ -166,7 +167,7 @@ test("live E2E routes separate Cloudflare tokens and runs every read-only harnes
   });
   assert.equal(exitCode, 0, output);
   assert.match(output, /profile coolify: 46 tools/);
-  assert.match(output, /profile nocobase: 29 tools/);
+  assert.match(output, /profile nocobase: 34 tools/);
   assert.match(output, /3 read-only harness scenarios passed/);
   assert.deepEqual([...mock.seenProfiles].sort(), ["coolify", "nocobase"]);
 });
