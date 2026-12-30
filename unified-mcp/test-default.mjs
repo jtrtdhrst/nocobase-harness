@@ -94,7 +94,7 @@ test("default built-in upstreams expose all Coolify, NocoBase and harness tools"
   try {
     const health = await waitForHealth(
       `http://127.0.0.1:${port}/healthz`,
-      (body) => body.service === "unified-mcp" && body.tools === 75,
+      (body) => body.service === "unified-mcp" && body.tools === 80,
       45000,
     );
     assert.equal(health.commit, "default-test-commit");
@@ -102,7 +102,7 @@ test("default built-in upstreams expose all Coolify, NocoBase and harness tools"
       health.upstreams.map((upstream) => [upstream.name, upstream.connected, upstream.toolCount]),
       [
         ["coolify", true, 46],
-        ["nocobase", true, 24],
+        ["nocobase", true, 29],
         ["harness", true, 5],
       ],
     );
@@ -112,7 +112,7 @@ test("default built-in upstreams expose all Coolify, NocoBase and harness tools"
     await client.connect(transport);
     try {
       const listed = await client.listTools();
-      assert.equal(listed.tools.length, 75);
+      assert.equal(listed.tools.length, 80);
       const names = listed.tools.map((tool) => tool.name);
       assert.equal(new Set(names).size, names.length);
       assert.ok(names.includes("coolify__get_mcp_version"));
@@ -167,7 +167,7 @@ test("default built-in upstreams expose all Coolify, NocoBase and harness tools"
       const listed = await nocobaseClient.listTools();
       const names = listed.tools.map((tool) => tool.name);
       assert.equal(listed.tools.length, 29);
-      assert.equal(names.filter((name) => name.startsWith("nocobase__")).length, 24);
+      assert.equal(names.filter((name) => name.startsWith("nocobase__")).length, 29);
       assert.equal(names.filter((name) => name.startsWith("harness__")).length, 5);
       assert.ok(names.every((name) => name.startsWith("nocobase__") || name.startsWith("harness__")));
       const forbidden = await nocobaseClient.callTool({ name: "coolify__get_version", arguments: {} });
