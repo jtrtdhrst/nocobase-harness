@@ -276,6 +276,9 @@ test("lists typed project memory tools alongside the CLI bridge", async () => {
       "run",
       "studio_docs",
       "studio_overview",
+      "studio_task_board",
+      "studio_issue_progress",
+      "studio_start_issue",
       "issue_search",
       "issue_get",
       "issue_create",
@@ -329,6 +332,93 @@ test("studio_docs rejects malformed topics before invoking nb-studio", async () 
   assert.equal(parseResult(stringTopic).error.code, "INVALID_ARGUMENT");
   const optionTopic = await callTool(options, "studio_docs", { topic: ["issue", "--file"] });
   assert.equal(optionTopic.isError, true);
+});
+
+test("studio_task_board summarizes waits and runner queue without returning task descriptions", async () => {
+  const board = {
+    ok: true,
+    result: { data: { rows: [
+      {
+        state: "waiting",
+        blockedBy: { identifier: "PM-46", title: "Preview CI" },
+        waiting: { kind: "question", since: "2026-12-21T17:00:00Z", viewerDecides: true, waitingFor: [{ name: "Super Admin" }] },
+        run: null,
+        queue: null,
+        issue: { id: "issue-1", identifier: "PM-39", title: "Contacts", description: "large private project brief", statusKey: "blocked", priority: "medium", owner: { name: "Super Admin" }, executorName: "Lead Agent", next: "Resume after preview E2E.", updatedAt: "2026-12-21T17:00:00Z" },
+      },
+      {
+        state: "queued",
+        blockedBy: null,
+        waiting: null,
+        run: { id: "run-2", status: "queued", runnerName: null, since: "2026-12-21T17:01:00Z", attempt: 1, maxAttempts: 5 },
+        queue: { reason: "runnersBusy", position: 3, agentPosition: 2, until: null, tool: "codex", missing: [], detail: "Both compatible runners are busy" },
+        issue: { id: "issue-2", identifier: "PM-46", title: "Preview CI", statusKey: "in_progress", executorName: "Lead Agent", next: "Check deploys." },
+      },
+    ] } },
+  };
+  const result = await callTool({
+    platform: "linux",
+    execFileImpl: (_file, args, options, callback) => {
+      assert.equal(options.timeout, 60_000);
+      assert.deepEqual(args, ["board", "get", "--project", "project-1", "--json"]);
+      callback(null, Buffer.from(JSON.stringify(board), "utf8"), Buffer.alloc(0));
+    },
+  }, "studio_task_board", { projectId: "project-1", statuses: ["blocked", "in_progress"], limit: 1 });
+
+  const summary = parseResult(result);
+  assert.equal(summary.ok, true);
+  assert.equal(summary.total, 2);
+  assert.deepEqual(summary.counts, { blocked: 1, in_progress: 1 });
+  assert.equal(summary.returned, 1);
+  assert.equal(summary.truncated, true);
+  assert.equal(summary.issues[0].identifier, "PM-39");
+  assert.equal(summary.issues[0].blockedBy.identifier, "PM-46");
+  assert.equal(summary.issues[0].waiting.viewerDecides, true);
+  assert.equal(Object.hasOwn(summary.issues[0], "description"), false);
+
+  const queued = parseResult(await callTool({
+    platform: "linux",
+    execFileImpl: (_file, _args, _options, callback) => callback(null, Buffer.from(JSON.stringify(board), "utf8"), Buffer.alloc(0)),
+  }, "studio_task_board", { projectId: "project-1", statuses: ["in_progress"] }));
+  assert.equal(queued.issues[0].queue.reason, "runnersBusy");
+  assert.equal(queued.issues[0].queue.position, 3);
+});
+
+test("studio task board rejects unsupported filters before invoking nb-studio", async () => {
+  const options = { platform: "linux", env: {}, execFileImpl: () => { throw new Error("must not execute invalid input"); } };
+  const unknownStatus = await callTool(options, "studio_task_board", { projectId: "project-1", statuses: ["running"] });
+  assert.equal(unknownStatus.isError, true);
+  assert.equal(parseResult(unknownStatus).error.code, "INVALID_ARGUMENT");
+  const duplicateStatus = await callTool(options, "studio_task_board", { projectId: "project-1", statuses: ["blocked", "blocked"] });
+  assert.equal(duplicateStatus.isError, true);
+  const badLimit = await callTool(options, "studio_task_board", { projectId: "project-1", limit: 0 });
+  assert.equal(badLimit.isError, true);
+});
+
+test("studio progress and guarded start call only documented Studio CLI commands", async () => {
+  const invocations = [];
+  const options = {
+    platform: "linux",
+    execFileImpl: (_file, args, _execOptions, callback) => {
+      invocations.push(args);
+      callback(null, Buffer.from(JSON.stringify({ ok: true, result: { data: { state: "queued" } } }), "utf8"), Buffer.alloc(0));
+    },
+  };
+  const progress = await callTool(options, "studio_issue_progress", { issue: "PM-46" });
+  assert.equal(parseResult(progress).exitCode, 0);
+  assert.deepEqual(invocations[0], ["issue", "progress", "PM-46", "--json"]);
+  const start = await callTool(options, "studio_start_issue", { issue: "PM-12" });
+  assert.equal(parseResult(start).exitCode, 0);
+  assert.deepEqual(invocations[1], ["board", "start", "PM-12", "--json"]);
+});
+
+test("studio issue progress and start reject malformed arguments", async () => {
+  const options = { platform: "linux", env: {}, execFileImpl: () => { throw new Error("must not execute invalid input"); } };
+  const empty = await callTool(options, "studio_issue_progress", { issue: "  " });
+  assert.equal(empty.isError, true);
+  assert.equal(parseResult(empty).error.code, "INVALID_ARGUMENT");
+  const extra = await callTool(options, "studio_start_issue", { issue: "PM-12", force: true });
+  assert.equal(extra.isError, true);
 });
 
 test("studio_overview reads each operations section sequentially and keeps partial errors", async () => {

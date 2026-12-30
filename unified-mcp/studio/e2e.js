@@ -178,6 +178,9 @@ async function main() {
       "run",
       "studio_docs",
       "studio_overview",
+      "studio_task_board",
+      "studio_issue_progress",
+      "studio_start_issue",
       "issue_search",
       "issue_get",
       "issue_create",
@@ -212,6 +215,14 @@ async function main() {
       }), "studio_docs issue");
       assert.ok(docs.stdout.length > 0, "Studio must return issue command documentation");
       console.log("PASS studio_docs issue");
+      for (const topic of [["board", "get"], ["issue", "progress"], ["board", "start"]]) {
+        const docResult = decodeToolResult(await client.callTool({
+          name: "studio_docs",
+          arguments: { topic },
+        }), `studio_docs ${topic.join(" ")}`);
+        assert.ok(docResult.stdout.length > 0, `Studio must document ${topic.join(" ")}`);
+      }
+      console.log("PASS documented board get, issue progress and board start commands");
 
       const overview = decodeMemoryResult(await client.callTool({ name: "studio_overview", arguments: {} }), "studio_overview");
       assert.equal(overview.ok, true, JSON.stringify(overview.checks));
@@ -237,6 +248,23 @@ async function main() {
       if (!e2eProjectId) {
         throw new Error(`Studio project "${e2eProjectName}" was not found; available projects: ${availableProjectNames.join(", ") || "none"}`);
       }
+      const board = decodeMemoryResult(await client.callTool({
+        name: "studio_task_board",
+        arguments: { projectId: e2eProjectId, limit: 20 },
+      }), "studio_task_board");
+      assert.equal(board.ok, true);
+      assert.ok(Number.isInteger(board.total) && board.total >= board.issues.length);
+      assert.ok(board.counts && typeof board.counts === "object");
+      assert.ok(board.issues.length > 0, "Legal AI First should have at least one visible board issue");
+      const progress = decodeToolResult(await client.callTool({
+        name: "studio_issue_progress",
+        arguments: { issue: board.issues[0].identifier },
+      }), "studio_issue_progress");
+      const progressEnvelope = JSON.parse(progress.stdout);
+      assert.equal(progressEnvelope.ok, true);
+      assert.equal(typeof progressEnvelope.result?.data?.state, "string");
+      console.log(`PASS concise task board (${board.total} rows) and progress for ${board.issues[0].identifier}`);
+
       await exerciseKnowledgeCrud(client, e2eProjectId);
     }
     const parallelCommands = process.env.NB_STUDIO_E2E_MEMORY_ONLY === "1" ? [] : [
