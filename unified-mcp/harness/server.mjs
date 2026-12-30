@@ -22,7 +22,7 @@ function loadConfig(env = process.env) {
     nocobaseUrl,
     basePath,
     apiBaseUrl: `${nocobaseUrl}${basePath}/api`,
-    apiKey: env.NOCOBASE_API_KEY || "",
+    apiKey: env.NOCOBASE_API_KEY || env.NB_STUDIO_API_KEY || "",
     username: env.NOCOBASE_USERNAME || "",
     password: env.NOCOBASE_PASSWORD || "",
     timeoutMs: Number(env.NOCOBASE_TIMEOUT_MS || env.HARNESS_TIMEOUT_MS || 10000),
