@@ -159,7 +159,7 @@ async function runProbe(targetUrl = coolifyUrl) {
   const health = await (await fetch(new URL('/healthz', endpoint(targetUrl)), { headers: cloudflareAccessHeaders(targetUrl) })).json();
   assert.equal(health.service, 'unified-mcp');
   assert.equal(health.profile, profile);
-  const expectedTools = { coolify: 46, nocobase: 26, all: 72 }[profile];
+  const expectedTools = { coolify: 46, nocobase: 29, all: 75 }[profile];
   assert.equal(health.tools, expectedTools, `expected ${expectedTools} tools for profile ${profile}, got ${health.tools}`);
   assert.ok(Array.isArray(health.upstreams) && health.upstreams.length > 0);
   for (const upstream of health.upstreams) {

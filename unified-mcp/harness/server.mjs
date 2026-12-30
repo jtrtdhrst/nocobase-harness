@@ -105,6 +105,16 @@ class NocoBaseClient {
 }
 
 function createScenarios(client) {
+  function missingAuthentication() {
+    if (client.config.apiKey || (client.config.username && client.config.password)) return null;
+    return {
+      ok: false,
+      status: 0,
+      skipped: true,
+      error: "Authentication is not configured. Set NOCOBASE_API_KEY or NB_STUDIO_API_KEY, or set both NOCOBASE_USERNAME and NOCOBASE_PASSWORD.",
+    };
+  }
+
   const scenarios = new Map([
     [
       "health",
@@ -116,18 +126,21 @@ function createScenarios(client) {
     [
       "api-document",
       {
-        description: "GET /api/swagger and verify the NocoBase API document is reachable.",
-        run: async () => [{ name: "GET /api/swagger", response: await client.request({ method: "GET", path: "swagger" }) }],
+        description: "Authenticated GET /api/swagger; reports a skipped auth check when no API key or sign-in credentials are configured.",
+        run: async () => [{
+          name: "GET /api/swagger",
+          response: missingAuthentication() || await client.request({ method: "GET", path: "swagger" }),
+        }],
       },
     ],
     [
       "users",
       {
-        description: "GET /api/users?page=999999&pageSize=1 as an authenticated read probe.",
+        description: "Authenticated GET /api/users?page=999999&pageSize=1; reports a skipped auth check when no API key or sign-in credentials are configured.",
         run: async () => [
           {
             name: "GET /api/users?page=999999&pageSize=1",
-            response: await client.request({ method: "GET", path: "users?page=999999&pageSize=1" }),
+            response: missingAuthentication() || await client.request({ method: "GET", path: "users?page=999999&pageSize=1" }),
           },
         ],
       },
@@ -140,6 +153,7 @@ function createScenarios(client) {
       name: step.name,
       ok: Boolean(response?.ok),
       status: response?.status ?? 0,
+      ...(response?.skipped ? { skipped: true } : {}),
       ...(response?.ok ? {} : { detail: response?.error ?? "Request failed" }),
     };
   }
@@ -170,6 +184,7 @@ function createScenarios(client) {
       return {
         name,
         ok: steps.every((step) => step.ok),
+        skipped: steps.length > 0 && steps.every((step) => step.skipped === true),
         durationMs: Date.now() - startedAt,
         steps,
       };
@@ -267,4 +282,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   });
 }
 
-export { NocoBaseClient, cleanPath, createHarnessServer, loadConfig };
+export { NocoBaseClient, cleanPath, createHarnessServer, createScenarios, loadConfig };
