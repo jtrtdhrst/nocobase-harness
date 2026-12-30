@@ -9,17 +9,17 @@ One folder, one package, two public endpoints with separate tool catalogs:
 | Endpoint | Profile | Tools |
 | --- | --- | ---: |
 | `https://coolify-mcp.kompaszbiorek.pl/mcp` | Coolify only | 46 |
-| `https://mcp-nocobase.kompaszbiorek.pl/mcp` | NocoBase Studio + harness | 26 |
+| `https://mcp-nocobase.kompaszbiorek.pl/mcp` | NocoBase Studio + harness | 29 |
 
 Both hostnames route through Cloudflare Access and tunnel `46ca7433-30e3-440c-b679-8504424df114` to the local Windows gateway on `http://127.0.0.1:3108`. The gateway runs all three stdio upstreams once; the Host header selects which tool catalog each endpoint exposes:
 
 | Namespace | Tools | Implementation |
 | --- | ---: | --- |
 | `coolify__*` | 46 | `unified-mcp/node_modules/@masonator/coolify-mcp` (patched on install) |
-| `nocobase__*` | 21 | `unified-mcp/studio/server.js` (`nb-studio` CLI bridge) |
+| `nocobase__*` | 24 | `unified-mcp/studio/server.js` (`nb-studio` CLI bridge) |
 | `harness__*` | 5 | `unified-mcp/harness/server.mjs` (NocoBase health, API request, E2E scenarios) |
 
-Local aliases: `http://127.0.0.1:3108/coolify/mcp` (46 tools), `http://127.0.0.1:3108/nocobase/mcp` (26 tools), `http://127.0.0.1:3108/mcp` on localhost (all 72 tools).
+Local aliases: `http://127.0.0.1:3108/coolify/mcp` (46 tools), `http://127.0.0.1:3108/nocobase/mcp` (29 tools), `http://127.0.0.1:3108/mcp` on localhost (all 75 tools).
 
 No external upstream config file is required. Runtime env:
 
@@ -27,6 +27,8 @@ No external upstream config file is required. Runtime env:
 - `COOLIFY_ACCESS_TOKEN` required for Coolify API calls
 - `NOCOBASE_URL` default `https://nocobase-git-hooks.kompaszbiorek.pl`
 - `NOCOBASE_BASE_PATH` default `/main`
+- `NOCOBASE_API_KEY` or `NB_STUDIO_API_KEY` for authenticated NocoBase harness checks; alternatively set both `NOCOBASE_USERNAME` and `NOCOBASE_PASSWORD`
+- `NOCOBASE_TIMEOUT_MS` request timeout for harness calls, default `10000`
 - `UNIFIED_MCP_PORT` default `3108`, `UNIFIED_MCP_HOST` default `127.0.0.1`
 - `SOURCE_COMMIT` reported by `/healthz`
 
@@ -57,7 +59,7 @@ The owner's Windows startup script is kept outside this repository. It starts th
 
 - `unified-mcp/` runs locally on Windows; both public endpoints are routed by the remote Cloudflare tunnel to `127.0.0.1:3108`.
 - Cloudflare Access apps: `Coolify MCP - Cloudflare Access` for `coolify-mcp.kompaszbiorek.pl` (owner email + Coolify service token), `NocoBase Studio MCP` for `mcp-nocobase.kompaszbiorek.pl` (owner email + Studio service token).
-- GitHub Actions `CI` runs `unified-mcp` tests (gateway, default profiles 72/46/26, Coolify patch/catalog checks, Studio unit + memory-only E2E), GitHub MCP catalog E2E and Ubuntu MCP tests.
+- GitHub Actions `CI` runs `unified-mcp` tests (gateway, default profiles 75/46/29, Coolify patch/catalog checks, Studio unit + memory-only E2E), GitHub MCP catalog E2E and Ubuntu MCP tests.
 - GitHub Actions `E2E live` probes the deployed GitHub MCP and the unified endpoint using the Coolify Access token, waiting for `/healthz` to report the merged commit and verifying the endpoint-specific catalog.
 - `github-mcp-compose` is the remaining Coolify app for `github-mcp/`; legacy harness/Coolify wrapper apps are retired.
 

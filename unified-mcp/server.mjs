@@ -5,7 +5,7 @@
  *
  * Public endpoints select their own tool catalog by Host header:
  *   coolify-mcp.kompaszbiorek.pl/mcp  -> coolify upstream (46 tools)
- *   mcp-nocobase.kompaszbiorek.pl/mcp -> nocobase + harness upstreams (26 tools)
+ *   mcp-nocobase.kompaszbiorek.pl/mcp -> nocobase + harness upstreams (29 tools)
  * Local aliases: /coolify/mcp, /nocobase/mcp; localhost /mcp exposes all upstreams.
  *
  * Optional configuration (built-in Coolify + NocoBase + harness upstreams by default):

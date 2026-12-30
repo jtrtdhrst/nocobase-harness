@@ -30,7 +30,7 @@ function toolNames(profile) {
         "harness__run_all_e2e_scenarios",
       ];
   const prefix = profile === "coolify" ? "coolify__mock_tool_" : "nocobase__mock_tool_";
-  while (names.length < (profile === "coolify" ? 46 : 26)) {
+  while (names.length < (profile === "coolify" ? 46 : 29)) {
     names.push(`${prefix}${names.length}`);
   }
   return names.map((name) => ({ name, inputSchema: { type: "object", properties: {} } }));
@@ -85,7 +85,7 @@ async function startMock() {
         transport: "http",
         commit: "mock-commit",
         profile,
-        tools: profile === "coolify" ? 46 : 26,
+        tools: profile === "coolify" ? 46 : 29,
         upstreams: (profile === "coolify" ? ["coolify"] : ["nocobase", "harness"])
           .map((name) => ({ name, connected: true })),
       }));
@@ -166,7 +166,7 @@ test("live E2E routes separate Cloudflare tokens and runs every read-only harnes
   });
   assert.equal(exitCode, 0, output);
   assert.match(output, /profile coolify: 46 tools/);
-  assert.match(output, /profile nocobase: 26 tools/);
+  assert.match(output, /profile nocobase: 29 tools/);
   assert.match(output, /3 read-only harness scenarios passed/);
   assert.deepEqual([...mock.seenProfiles].sort(), ["coolify", "nocobase"]);
 });

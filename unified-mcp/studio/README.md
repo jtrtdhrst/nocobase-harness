@@ -9,6 +9,9 @@ Local stdio MCP server that exposes the NocoBase Studio CLI (`nb-studio`) runnin
 | `run` | `{ args: string[], timeout?: number }` | JSON `{ stdout, stderr, exitCode, signal }` |
 | `studio_docs` | `{ topic?: string[] }` | Current command syntax and permission-aware docs from the connected Studio |
 | `studio_overview` | `{}` | Identity, projects, five recent issues, agents, runtimes and project-manager state, with errors reported per section |
+| `studio_task_board` | `{ projectId, statuses?, limit? }` | Compact status counts and issue summaries with blockers, waits, queue position and active-run details |
+| `studio_issue_progress` | `{ issue }` | Studio's current run, queue, decision, dependency, checks and next step for one issue |
+| `studio_start_issue` | `{ issue }` | Ask Studio to start an idle issue; Studio skips backlog and issues waiting on a person or dependency |
 | `project_memory_list` | `{ repoPath?: string }` | Memory paths, branch, byte counts and SHA-256 hashes from the local worktree |
 | `project_memory_read` | `{ repoPath?: string, slug: string }` | Full content and SHA-256 hash from the local worktree |
 | `project_memory_create` | `{ repoPath?: string, slug: string, content: string }` | New memory file in the current task branch |
@@ -96,7 +99,7 @@ npm test
 npm run e2e
 ```
 
-The E2E command starts this MCP over stdio, checks the live CLI docs and operations overview, then checks `nb-studio` identity/project/memory reads and exercises memory CRUD against a temporary Git repository. It also creates a uniquely named temporary article in the project named `Legal AI First` by default, reads and edits it, then archives it and verifies it is no longer in the active list. Set `NB_STUDIO_E2E_PROJECT_NAME` to target a different project. The E2E does not edit the existing project documents; the archived fixture remains available under Show archived. It also submits two read-only MCP calls concurrently to verify WSL launch serialization and response pairing. The live checks require a signed-in profile with read access to identity, projects, issues, agents, runtimes and project-manager state. Knowledge CRUD additionally requires project Knowledge edit access.
+The E2E command starts this MCP over stdio, checks the live CLI docs and operations overview, reads a concise project task board and one issue's computed progress, then checks `nb-studio` identity/project/memory reads and exercises memory CRUD against a temporary Git repository. It verifies the `studio_start_issue` tool is registered but does not call it against a live project, because that operation can start real agent work. It also creates a uniquely named temporary article in the project named `Legal AI First` by default, reads and edits it, then archives it and verifies it is no longer in the active list. Set `NB_STUDIO_E2E_PROJECT_NAME` to target a different project. The E2E does not edit the existing project documents; the archived fixture remains available under Show archived. It also submits two read-only MCP calls concurrently to verify WSL launch serialization and response pairing. The live checks require a signed-in profile with read access to identity, projects, issues, agents, runtimes and project-manager state. Knowledge CRUD additionally requires project Knowledge edit access.
 
 For isolated MCP memory CRUD verification on a machine without the `nb-studio` executable, run `NB_STUDIO_E2E_MEMORY_ONLY=1 npm run e2e`. This skips only the live CLI calls; it still starts the actual stdio MCP server and runs all five memory operations against the temporary Git worktree.
 
