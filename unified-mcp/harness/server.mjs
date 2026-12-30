@@ -105,13 +105,23 @@ class NocoBaseClient {
 }
 
 function createScenarios(client) {
-  function missingAuthentication() {
-    if (client.config.apiKey || (client.config.username && client.config.password)) return null;
+  async function requestWithAuthExpectation(path) {
+    const hasAuthentication = Boolean(
+      client.config.apiKey || (client.config.username && client.config.password),
+    );
+    const response = await client.request({ method: "GET", path });
+    if (hasAuthentication) return response;
+
+    const expectedDenial = response.status === 401 || response.status === 403;
     return {
-      ok: false,
-      status: 0,
-      skipped: true,
-      error: "Authentication is not configured. Set NOCOBASE_API_KEY or NB_STUDIO_API_KEY, or set both NOCOBASE_USERNAME and NOCOBASE_PASSWORD.",
+      ...response,
+      ok: expectedDenial,
+      expectedDenial,
+      error: expectedDenial
+        ? undefined
+        : response.ok
+          ? "Expected an unauthenticated request to be rejected with HTTP 401 or 403."
+          : response.error,
     };
   }
 
@@ -126,21 +136,21 @@ function createScenarios(client) {
     [
       "api-document",
       {
-        description: "Authenticated GET /api/swagger; reports a skipped auth check when no API key or sign-in credentials are configured.",
+        description: "GET /api/swagger with configured credentials, or verify HTTP 401/403 when no authentication is configured.",
         run: async () => [{
           name: "GET /api/swagger",
-          response: missingAuthentication() || await client.request({ method: "GET", path: "swagger" }),
+          response: await requestWithAuthExpectation("swagger"),
         }],
       },
     ],
     [
       "users",
       {
-        description: "Authenticated GET /api/users?page=999999&pageSize=1; reports a skipped auth check when no API key or sign-in credentials are configured.",
+        description: "GET /api/users?page=999999&pageSize=1 with configured credentials, or verify HTTP 401/403 when no authentication is configured.",
         run: async () => [
           {
             name: "GET /api/users?page=999999&pageSize=1",
-            response: missingAuthentication() || await client.request({ method: "GET", path: "users?page=999999&pageSize=1" }),
+            response: await requestWithAuthExpectation("users?page=999999&pageSize=1"),
           },
         ],
       },
@@ -149,12 +159,15 @@ function createScenarios(client) {
 
   function toStep(step) {
     const response = step.response;
+    const expectedDenial = response?.expectedDenial === true &&
+      (response.status === 401 || response.status === 403);
+    const ok = Boolean(response?.ok) || expectedDenial;
     return {
       name: step.name,
-      ok: Boolean(response?.ok),
+      ok,
       status: response?.status ?? 0,
-      ...(response?.skipped ? { skipped: true } : {}),
-      ...(response?.ok ? {} : { detail: response?.error ?? "Request failed" }),
+      ...(expectedDenial ? { expectedDenial: true } : {}),
+      ...(ok ? {} : { detail: response?.error ?? "Request failed" }),
     };
   }
 

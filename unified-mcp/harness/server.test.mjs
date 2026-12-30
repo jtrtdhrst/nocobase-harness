@@ -44,15 +44,21 @@ test("NOCOBASE_API_KEY takes precedence over its Studio alias", () => {
   assert.equal(config.apiKey, "explicit-test-key");
 });
 
-test("auth-required E2E probes report a missing auth context without sending anonymous requests", async () => {
+test("auth-required E2E probes pass when anonymous API requests are explicitly denied", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (url) => {
-    calls.push(String(url));
+    const requestUrl = String(url);
+    calls.push(requestUrl);
+    const status = requestUrl.endsWith("/api/swagger")
+      ? 401
+      : requestUrl.includes("/api/users?")
+        ? 403
+        : 200;
     return {
-      ok: true,
-      status: 200,
-      text: async () => JSON.stringify({ ok: true }),
+      ok: status >= 200 && status < 300,
+      status,
+      text: async () => JSON.stringify(status === 200 ? { ok: true } : { error: "Authentication required" }),
     };
   };
 
@@ -63,14 +69,37 @@ test("auth-required E2E probes report a missing auth context without sending ano
     }));
     const results = await createScenarios(client).runAllScenarios();
 
+    assert.equal(results.every((result) => result.ok), true);
+    assert.deepEqual(results.slice(1).map((result) => result.steps[0].status), [401, 403]);
+    assert.deepEqual(results.slice(1).map((result) => result.steps[0].expectedDenial), [true, true]);
+    assert.deepEqual(calls, [
+      "https://noco.example.test/main/api/healthz",
+      "https://noco.example.test/main/api/swagger",
+      "https://noco.example.test/main/api/users?page=999999&pageSize=1",
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("auth-required E2E probes fail if an anonymous API request is accepted", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    text: async () => JSON.stringify({ data: [] }),
+  });
+
+  try {
+    const client = new NocoBaseClient(loadConfig({
+      NOCOBASE_URL: "https://noco.example.test",
+      NOCOBASE_BASE_PATH: "/main",
+    }));
+    const results = await createScenarios(client).runAllScenarios();
+
     assert.equal(results[0].ok, true);
-    for (const result of results.slice(1)) {
-      assert.equal(result.ok, false);
-      assert.equal(result.skipped, true);
-      assert.equal(result.steps[0].skipped, true);
-      assert.match(result.steps[0].detail, /NOCOBASE_API_KEY or NB_STUDIO_API_KEY/);
-    }
-    assert.deepEqual(calls, ["https://noco.example.test/main/api/healthz"]);
+    assert.deepEqual(results.slice(1).map((result) => result.ok), [false, false]);
+    assert.ok(results.slice(1).every((result) => /unauthenticated request to be rejected/.test(result.steps[0].detail)));
   } finally {
     globalThis.fetch = originalFetch;
   }
