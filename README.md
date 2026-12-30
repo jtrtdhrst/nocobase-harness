@@ -16,7 +16,7 @@ Both hostnames route through Cloudflare Access and tunnel `46ca7433-30e3-440c-b6
 | Namespace | Tools | Implementation |
 | --- | ---: | --- |
 | `coolify__*` | 46 | `unified-mcp/node_modules/@masonator/coolify-mcp` (patched on install) |
-| `nocobase__*` | 24 | `unified-mcp/studio/server.js` (`nb-studio` CLI bridge) |
+| `nocobase__*` | 29 | `unified-mcp/studio/server.js` (`nb-studio` CLI bridge) |
 | `harness__*` | 5 | `unified-mcp/harness/server.mjs` (NocoBase health, API request, E2E scenarios) |
 
 Local aliases: `http://127.0.0.1:3108/coolify/mcp` (46 tools), `http://127.0.0.1:3108/nocobase/mcp` (34 tools), `http://127.0.0.1:3108/mcp` on localhost (all 80 tools).
