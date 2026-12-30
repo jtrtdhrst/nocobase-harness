@@ -166,7 +166,7 @@ test("default built-in upstreams expose all Coolify, NocoBase and harness tools"
     try {
       const listed = await nocobaseClient.listTools();
       const names = listed.tools.map((tool) => tool.name);
-      assert.equal(listed.tools.length, 29);
+      assert.equal(listed.tools.length, 34);
       assert.equal(names.filter((name) => name.startsWith("nocobase__")).length, 29);
       assert.equal(names.filter((name) => name.startsWith("harness__")).length, 5);
       assert.ok(names.every((name) => name.startsWith("nocobase__") || name.startsWith("harness__")));
