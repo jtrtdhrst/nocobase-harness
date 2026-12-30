@@ -10,7 +10,12 @@ Local stdio MCP server that exposes the NocoBase Studio CLI (`nb-studio`) runnin
 | `studio_docs` | `{ topic?: string[] }` | Current command syntax and permission-aware docs from the connected Studio |
 | `studio_overview` | `{}` | Identity, projects, five recent issues, agents, runtimes and project-manager state, with errors reported per section |
 | `studio_task_board` | `{ projectId, statuses?, limit? }` | Compact status counts and issue summaries with blockers, waits, queue position and active-run details |
-| `studio_issue_progress` | `{ issue }` | Studio's current run, queue, decision, dependency, checks and next step for one issue |
+| `studio_issue_progress` | `{ issue }` | Studio current run, queue, decision, dependency, checks and next step for one issue |
+| `studio_queue_wait` | `{ issue, agent }` | Native candidate-runner diagnosis for one queued issue/agent run |
+| `studio_issue_runs` | `{ issue, limit?, pageToken? }` | Recent issue runs with paging |
+| `studio_run_events` | `{ run, after?, limit?, types? }` | Bounded run transcript events with sequence paging |
+| `studio_runtime_work` | `{ runtime }` | Runs and jobs currently held by a runner |
+| `studio_runtime_runs` | `{ runtime, cursor? }` | Recent runner runs with paging |
 | `studio_start_issue` | `{ issue }` | Ask Studio to start an idle issue; Studio skips backlog and issues waiting on a person or dependency |
 | `project_memory_list` | `{ repoPath?: string }` | Memory paths, branch, byte counts and SHA-256 hashes from the local worktree |
 | `project_memory_read` | `{ repoPath?: string, slug: string }` | Full content and SHA-256 hash from the local worktree |
@@ -24,7 +29,18 @@ Local stdio MCP server that exposes the NocoBase Studio CLI (`nb-studio`) runnin
 | `knowledge_delete` | `{ docId }` | Archived document (soft delete) |
 | `knowledge_restore` | `{ docId }` | Restored archived document |
 
-The `run` and Knowledge tools preserve nb-studio's output. `studio_overview` parses only the top-level JSON envelope to report which read-only sections succeeded. The server captures process output as bytes, decodes UTF-8 and WSL UTF-16 diagnostics, and normalizes non-shell-sized process error codes to `1`. It does not retry commands, so it cannot duplicate a mutation after an uncertain transport failure.
+The `run` and Knowledge tools preserve nb-studio's output.
+## Native execution diagnostics
+
+Use the read-only tools to separate queue delay from work that actually started:
+
+1. `studio_task_board` and `studio_issue_progress` show issue state and Studio’s computed wait.
+2. For a queued issue, `studio_queue_wait` asks the documented `board wait` command for that agent’s runner candidates and preparation reason.
+3. `studio_issue_runs` confirms whether a run exists; `studio_run_events` reads bounded transcript pages and continues with `after` from `meta.lastSeq`.
+4. `studio_runtime_work` shows current runs and jobs on a runner; `studio_runtime_runs` shows recent run outcomes and can continue with `cursor`.
+
+These tools invoke documented `nb-studio` commands. Issue/run reads require `pm.issues/view`; runner reads require `studio.commands/read`. The tools preserve native CLI output and do not start, retry, or reschedule work.
+ `studio_overview` parses only the top-level JSON envelope to report which read-only sections succeeded. The server captures process output as bytes, decodes UTF-8 and WSL UTF-16 diagnostics, and normalizes non-shell-sized process error codes to `1`. It does not retry commands, so it cannot duplicate a mutation after an uncertain transport failure.
 
 `studio_docs` exposes the live CLI documentation as a read-only MCP tool. Use it to discover the command syntax supplied by the connected Studio before invoking a new operation with `run`; command availability and permissions can differ by Studio version and identity. `studio_overview` runs six read-only checks in sequence with a 30-second timeout per section and keeps partial errors visible rather than failing before the remaining checks.
 
@@ -79,7 +95,7 @@ OpenCode v2 reads local MCP servers from `mcp.servers`. Add this entry to each r
 
 Use the actual path to this repository's `nocobase-studio-mcp/server.js`. For OpenCode inside WSL/Linux, use its Linux path; for Windows OpenCode, use a Windows path.
 
-Set `codemode` to `false` so OpenCode exposes the MCP tools directly. OpenCode otherwise enables Code Mode by default. This server registers **14 MCP tools**: `run`, two read-only Studio operations tools, five project memory tools, and six Knowledge tools. The `run` tool can invoke the much larger `nb-studio` command catalog, but CLI commands are not separate MCP tools.
+Set `codemode` to `false` so OpenCode exposes the MCP tools directly. OpenCode otherwise enables Code Mode by default. This server registers **29 MCP tools**: `run`, 10 Studio operation and diagnostic tools, seven issue tools, five project memory tools, and six Knowledge tools. The `run` tool can invoke the much larger `nb-studio` command catalog, but CLI commands are not separate MCP tools.
 
 The ChatGPT NocoBase connector is separate from this local OpenCode MCP. It can expose one `nocobase_run` wrapper and does not read this OpenCode configuration. In each target OpenCode profile, verify `opencode mcp list` reports `nocobase-studio connected`, then run the E2E below to check the actual `tools/list` response and live NocoBase operations.
 
@@ -99,7 +115,7 @@ npm test
 npm run e2e
 ```
 
-The E2E command starts this MCP over stdio, checks the live CLI docs and operations overview, reads a concise project task board and one issue's computed progress, then checks `nb-studio` identity/project/memory reads and exercises memory CRUD against a temporary Git repository. It verifies the `studio_start_issue` tool is registered but does not call it against a live project, because that operation can start real agent work. It also creates a uniquely named temporary article in the project named `Legal AI First` by default, reads and edits it, then archives it and verifies it is no longer in the active list. Set `NB_STUDIO_E2E_PROJECT_NAME` to target a different project. The E2E does not edit the existing project documents; the archived fixture remains available under Show archived. It also submits two read-only MCP calls concurrently to verify WSL launch serialization and response pairing. The live checks require a signed-in profile with read access to identity, projects, issues, agents, runtimes and project-manager state. Knowledge CRUD additionally requires project Knowledge edit access.
+The E2E command starts this MCP over stdio, checks the live CLI docs and operations overview, reads a concise project task board and one issue's computed progress and run history, exercises transcript and runner diagnostics when visible, then checks `nb-studio` identity/project/memory reads and exercises memory CRUD against a temporary Git repository. It verifies the `studio_start_issue` tool is registered but does not call it against a live project, because that operation can start real agent work. It also creates a uniquely named temporary article in the project named `Legal AI First` by default, reads and edits it, then archives it and verifies it is no longer in the active list. Set `NB_STUDIO_E2E_PROJECT_NAME` to target a different project. The E2E does not edit the existing project documents; the archived fixture remains available under Show archived. It also submits two read-only MCP calls concurrently to verify WSL launch serialization and response pairing. The live checks require a signed-in profile with read access to identity, projects, issues, agents, runtimes and project-manager state. Knowledge CRUD additionally requires project Knowledge edit access.
 
 For isolated MCP memory CRUD verification on a machine without the `nb-studio` executable, run `NB_STUDIO_E2E_MEMORY_ONLY=1 npm run e2e`. This skips only the live CLI calls; it still starts the actual stdio MCP server and runs all five memory operations against the temporary Git worktree.
 
