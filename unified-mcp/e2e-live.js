@@ -65,6 +65,30 @@ function endpoint(targetUrl = coolifyUrl) {
   return parsed;
 }
 
+class FatalProbeError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'FatalProbeError';
+  }
+}
+
+function parseHealthPayload(text, hostname, status) {
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    throw new FatalProbeError(
+      `Unexpected /healthz response from ${hostname} (HTTP ${status}): expected JSON, received "${text.slice(0, 200)}"`,
+    );
+  }
+  if (body?.service !== 'unified-mcp') {
+    throw new FatalProbeError(
+      `Unexpected /healthz service from ${hostname}: expected unified-mcp, received ${body?.service || 'missing'}`,
+    );
+  }
+  return body;
+}
+
 function parseBody(text, contentType) {
   if ((contentType || '').includes('text/event-stream')) {
     const dataLines = text
@@ -129,7 +153,7 @@ async function waitForDeployedCommit(targetUrl = coolifyUrl) {
       const response = await fetch(healthUrl, { headers: cfHeaders });
       const text = await response.text();
       if (response.ok) {
-        const body = JSON.parse(text);
+        const body = parseHealthPayload(text, parsed.hostname, response.status);
         const commit = String(body.commit || '').toLowerCase();
         if (body.service === 'unified-mcp' && commit && (commit.startsWith(expectCommit) || expectCommit.startsWith(commit))) {
           return body;
@@ -144,6 +168,7 @@ async function waitForDeployedCommit(targetUrl = coolifyUrl) {
         last = `HTTP ${response.status}: ${text.slice(0, 200)}`;
       }
     } catch (error) {
+      if (error instanceof FatalProbeError) throw error;
       if (error instanceof Error && error.message.startsWith('Cloudflare Access rejected ')) throw error;
       last = error instanceof Error ? error.message : String(error);
     }
@@ -297,4 +322,10 @@ if (require.main === module) {
   });
 }
 
-module.exports = { accessCredentialNames, cloudflareAccessHeaders, targetProfile };
+module.exports = {
+  FatalProbeError,
+  accessCredentialNames,
+  cloudflareAccessHeaders,
+  parseHealthPayload,
+  targetProfile,
+};
